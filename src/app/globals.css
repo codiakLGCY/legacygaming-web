@@ -4,14 +4,21 @@
 
 @layer base {
   html {
-    background-color: #0A0D10;
-    color: #F8FAFC;
+    background-color: #030303;
+    color: #FAFAFA;
     scroll-behavior: smooth;
   }
 
   body {
-    background-color: #0A0D10;
-    color: #F8FAFC;
+    background:
+      radial-gradient(ellipse 80% 40% at 50% -10%, rgba(0, 67, 104, 0.45) 0%, rgba(0, 34, 53, 0.22) 45%, transparent 78%),
+      linear-gradient(180deg, #0B1016 0%, #0A0D10 38%, #030303 100%);
+    color: #FAFAFA;
     min-height: 100vh;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-flama), system-ui, sans-serif;
+    letter-spacing: 0.015em;
   }
 }
