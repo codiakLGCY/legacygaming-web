@@ -30,19 +30,27 @@ export function Navbar() {
   }, [query]);
 
   return (
-    <header className="sticky top-0 z-50 border-b border-lg-border bg-lg-bg/95 backdrop-blur">
-      <div className="h-1 w-full bg-gradient-to-r from-lg-blue via-lg-sky to-lg-blue" />
+    <header className="sticky top-0 z-50 border-b border-white/10 bg-lg-black/90 backdrop-blur-md">
+      <div className="h-[3px] w-full bg-gradient-to-r from-lg-navy via-lg-blue to-lg-sky" />
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-3 group">
-          <img src="/logo.svg" alt="Legacy Gaming" className="h-9 w-9 transition-transform group-hover:scale-105" />
-          <div className="leading-none">
-            <span className="block text-base font-extrabold tracking-wider text-white">LEGACY GAMING</span>
-            <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-lg-sky">
-              Reviews · Guides · Coverage
+        {/* Official Logo Mark + Stacked Wordmark Lockup */}
+        <Link href="/" className="group flex items-center gap-3">
+          <img
+            src="/logo.svg"
+            alt="Legacy Gaming"
+            className="h-10 w-10 drop-shadow-[0_0_12px_rgba(0,136,206,0.45)] transition-transform group-hover:scale-105"
+          />
+          <div className="flex flex-col leading-none">
+            <span className="font-display text-2xl font-black uppercase tracking-[0.06em] text-lg-white">
+              LEGACY
+            </span>
+            <span className="mt-0.5 font-display text-[11px] font-bold uppercase tracking-[0.38em] text-lg-sky">
+              GAMING
             </span>
           </div>
         </Link>
 
+        {/* Primary 4-Pillar Nav */}
         <nav className="hidden md:flex items-center gap-1">
           {siteConfig.navLinks.map((link) => {
             const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
@@ -50,10 +58,10 @@ export function Navbar() {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors ${
+                className={`rounded-lg px-4 py-1.5 font-display text-base font-bold uppercase tracking-wider transition-all ${
                   active
-                    ? 'bg-lg-blue/15 text-lg-sky'
-                    : 'text-slate-300 hover:bg-lg-surface hover:text-white'
+                    ? 'bg-lg-ocean/80 text-lg-white ring-1 ring-lg-sky/40'
+                    : 'text-lg-silver/80 hover:bg-lg-charcoal/80 hover:text-lg-white'
                 }`}
               >
                 {link.label}
@@ -66,7 +74,7 @@ export function Navbar() {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex items-center gap-2 rounded-lg border border-lg-border bg-lg-surface px-3 py-1.5 text-sm text-lg-muted transition hover:border-lg-blue hover:text-white"
+            className="flex items-center gap-2 rounded-lg border border-lg-slate bg-lg-surface px-3.5 py-1.5 text-sm text-lg-muted transition hover:border-lg-bright hover:text-lg-white"
             aria-label="Search games and articles"
           >
             <Search className="h-4 w-4 text-lg-sky" />
@@ -76,7 +84,7 @@ export function Navbar() {
           <button
             type="button"
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="rounded-lg p-2 text-slate-300 hover:bg-lg-surface md:hidden"
+            className="rounded-lg p-2 text-lg-silver hover:bg-lg-charcoal md:hidden"
             aria-label="Toggle menu"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -85,14 +93,14 @@ export function Navbar() {
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-lg-border bg-lg-surface px-4 py-3 md:hidden">
+        <div className="border-t border-white/10 bg-lg-surface px-4 py-3 md:hidden">
           <div className="flex flex-col gap-1">
             {siteConfig.navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-lg-card"
+                className="rounded-lg px-3 py-2 font-display text-lg font-bold uppercase tracking-wider text-lg-silver hover:bg-lg-charcoal hover:text-white"
               >
                 {link.label}
               </Link>
@@ -103,11 +111,11 @@ export function Navbar() {
 
       {searchOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/75 p-4 pt-20 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 p-4 pt-20 backdrop-blur-sm"
           onClick={() => setSearchOpen(false)}
         >
           <div
-            className="w-full max-w-xl overflow-hidden rounded-xl border border-lg-border bg-lg-surface shadow-2xl"
+            className="w-full max-w-xl overflow-hidden rounded-xl border border-lg-sky/30 bg-lg-surface shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 border-b border-lg-border px-4 py-3">
@@ -142,7 +150,7 @@ export function Navbar() {
                 <div className="space-y-4">
                   {results.games.length > 0 && (
                     <div>
-                      <p className="mb-1.5 px-2 text-[11px] font-bold uppercase tracking-wider text-lg-sky">
+                      <p className="mb-1.5 px-2 font-display text-xs font-bold uppercase tracking-widest text-lg-sky">
                         Game Hubs
                       </p>
                       {results.games.map((game) => (
@@ -153,10 +161,12 @@ export function Navbar() {
                             setSearchOpen(false);
                             setQuery('');
                           }}
-                          className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-white hover:bg-lg-card"
+                          className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-white hover:bg-lg-charcoal"
                         >
                           <Gamepad2 className="h-4 w-4 text-lg-blue" />
-                          <span className="font-semibold">{game.title}</span>
+                          <span className="font-display text-base font-bold uppercase tracking-wide">
+                            {game.title}
+                          </span>
                           <span className="ml-auto text-xs text-lg-muted">{game.genre}</span>
                         </Link>
                       ))}
@@ -165,8 +175,8 @@ export function Navbar() {
 
                   {results.articles.length > 0 && (
                     <div>
-                      <p className="mb-1.5 px-2 text-[11px] font-bold uppercase tracking-wider text-lg-sky">
-                        Articles & Videos
+                      <p className="mb-1.5 px-2 font-display text-xs font-bold uppercase tracking-widest text-lg-sky">
+                        Articles &amp; Videos
                       </p>
                       {results.articles.map((article) => (
                         <Link
@@ -176,11 +186,11 @@ export function Navbar() {
                             setSearchOpen(false);
                             setQuery('');
                           }}
-                          className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-slate-200 hover:bg-lg-card"
+                          className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-lg-silver hover:bg-lg-charcoal"
                         >
                           <FileText className="h-4 w-4 shrink-0 text-lg-muted" />
                           <span className="truncate">{article.title}</span>
-                          <span className="ml-auto rounded bg-lg-card px-1.5 py-0.5 text-[10px] uppercase text-lg-sky">
+                          <span className="ml-auto rounded bg-lg-ocean px-1.5 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-sky">
                             {article.category}
                           </span>
                         </Link>
