@@ -33,21 +33,13 @@ export function Navbar() {
     <header className="sticky top-0 z-50 border-b border-white/10 bg-lg-black/90 backdrop-blur-md">
       <div className="h-[3px] w-full bg-gradient-to-r from-lg-navy via-lg-blue to-lg-sky" />
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Official Logo Mark + Stacked Wordmark Lockup */}
-        <Link href="/" className="group flex items-center gap-3">
+        {/* Official Full Legacy Gaming Logo */}
+        <Link href="/" className="group flex items-center">
           <img
-            src="/logo.svg"
+            src="/logo-full.svg"
             alt="Legacy Gaming"
-            className="h-10 w-10 drop-shadow-[0_0_12px_rgba(0,136,206,0.45)] transition-transform group-hover:scale-105"
+            className="h-8 w-auto sm:h-9 drop-shadow-[0_0_12px_rgba(0,136,206,0.35)] transition-transform group-hover:scale-[1.02]"
           />
-          <div className="flex flex-col leading-none">
-            <span className="font-display text-2xl font-black uppercase tracking-[0.06em] text-lg-white">
-              LEGACY
-            </span>
-            <span className="mt-0.5 font-display text-[11px] font-bold uppercase tracking-[0.38em] text-lg-sky">
-              GAMING
-            </span>
-          </div>
         </Link>
 
         {/* Primary 4-Pillar Nav */}
