@@ -7,15 +7,29 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-inter)', 'system-ui', 'sans-serif'],
+        display: ['var(--font-flama)', 'system-ui', 'sans-serif']
+      },
       colors: {
         lg: {
-          bg: '#0A0D10',
-          surface: '#12171D',
-          card: '#181F27',
-          border: '#242E3A',
-          blue: '#1188C9',
           sky: '#7DC3E8',
-          muted: '#94A3B8'
+          bright: '#39A5DC',
+          blue: '#0088CE',
+          deep: '#00659C',
+          ocean: '#004368',
+          navy: '#002235',
+          white: '#FAFAFA',
+          silver: '#EDEDED',
+          steel: '#72767B',
+          slate: '#393F44',
+          charcoal: '#292E34',
+          black: '#030303',
+          bg: '#0A0D10',
+          surface: '#181C20',
+          card: '#22272D',
+          border: '#2F363E',
+          muted: '#93999F'
         }
       }
     }
