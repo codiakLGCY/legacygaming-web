@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #0A0D10;
+    color: #F8FAFC;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #0A0D10;
+    color: #F8FAFC;
+    min-height: 100vh;
+  }
+}
