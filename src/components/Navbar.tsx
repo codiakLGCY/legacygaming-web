@@ -8,10 +8,10 @@ import type { GameHub, Article } from '@/lib/content';
 
 const NAV_LINKS = [
   { href: '/games', label: 'Games' },
-  { href: '/radar', label: 'Release Radar' },
   { href: '/reviews', label: 'Reviews' },
   { href: '/guides', label: 'Guides' },
-  { href: '/news', label: 'News & Events' }
+  { href: '/news', label: 'News & Events' },
+  { href: '/radar', label: 'Release Radar' }
 ];
 
 interface NavbarProps {
