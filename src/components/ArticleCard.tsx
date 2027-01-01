@@ -14,34 +14,34 @@ export function ArticleCard({ article }: { article: Article }) {
       href={`/articles/${article.slug}`}
       className="group flex flex-col overflow-hidden rounded-xl border border-lg-border bg-lg-surface transition duration-200 hover:-translate-y-1 hover:border-lg-bright/80 hover:shadow-[0_12px_30px_rgba(0,136,206,0.16)]"
     >
+      {/* Clean, Unobstructed 16:9 Thumbnail */}
       <div className="relative aspect-video w-full overflow-hidden bg-lg-black">
         <img
           src={article.thumbnail}
           alt={article.title}
           className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-lg-black/95 via-lg-black/20 to-transparent" />
-
-        <div className="absolute left-3 top-3 flex items-center gap-2">
-          <span className="rounded bg-lg-blue px-2.5 py-0.5 font-display text-xs font-black uppercase tracking-wider text-lg-white shadow">
-            {categoryLabels[article.category]}
-          </span>
-          {(article.gameTitle || article.eventTag) && (
-            <span className="rounded border border-white/15 bg-lg-black/80 px-2 py-0.5 font-display text-xs font-bold uppercase tracking-wide text-lg-sky backdrop-blur">
-              {article.gameTitle || article.eventTag}
-            </span>
-          )}
-        </div>
-
         {article.youtubeId && !article.isProducedShort && (
-          <span className="absolute bottom-3 right-3 flex items-center gap-1 rounded-md border border-white/15 bg-lg-black/80 px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider text-lg-white backdrop-blur">
+          <span className="absolute bottom-2.5 right-2.5 flex items-center gap-1 rounded-md border border-white/15 bg-lg-black/85 px-2 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-white backdrop-blur">
             <Play className="h-3 w-3 fill-lg-sky text-lg-sky" />
-            Video + Read
+            {article.readTime}
           </span>
         )}
       </div>
 
       <div className="flex flex-1 flex-col p-4">
+        {/* Category & Game Badges cleanly above title */}
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          <span className="rounded bg-lg-blue px-2 py-0.5 font-display text-[11px] font-black uppercase tracking-wider text-lg-white">
+            {categoryLabels[article.category]}
+          </span>
+          {(article.gameTitle || article.eventTag) && (
+            <span className="rounded border border-lg-border bg-lg-charcoal px-2 py-0.5 font-display text-[11px] font-bold uppercase tracking-wide text-lg-sky">
+              {article.gameTitle || article.eventTag}
+            </span>
+          )}
+        </div>
+
         <h3 className="font-display text-xl font-bold uppercase leading-tight tracking-wide text-lg-white transition group-hover:text-lg-sky">
           {article.title}
         </h3>
@@ -58,9 +58,7 @@ export function ArticleCard({ article }: { article: Article }) {
           <span>
             By <strong className="text-lg-silver">{article.author}</strong>
           </span>
-          <span>
-            {article.publishedAt} · {article.readTime}
-          </span>
+          <span>{article.publishedAt}</span>
         </div>
       </div>
     </Link>
