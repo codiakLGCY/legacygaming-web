@@ -2,13 +2,13 @@ import Link from 'next/link';
 import { ArrowRight, Gamepad2, Sparkles, Flame, Play } from 'lucide-react';
 import { getLiveSiteData } from '@/lib/content';
 import { ArticleCard } from '@/components/ArticleCard';
+import { GameHubStrip } from '@/components/GameHubStrip';
 
 export default async function HomePage() {
   const { games, articles } = await getLiveSiteData();
   const [featured, ...rest] = articles;
   const latestStack = rest.slice(0, 4);
 
-  // Deduplicate: start Latest Coverage grid after the Hero + Latest Drops
   const seenHeroSlugs = new Set([
     ...(featured ? [featured.slug] : []),
     ...latestStack.map((a) => a.slug)
@@ -25,7 +25,7 @@ export default async function HomePage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      {/* Active Game Hubs Strip (Official Icons, No Scrollbar) */}
+      {/* Active Game Hubs Strip with Smooth Arrow Slider */}
       <section className="mb-8">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-[0.22em] text-lg-sky">
@@ -40,36 +40,10 @@ export default async function HomePage() {
           </Link>
         </div>
 
-        <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
-          {games.slice(0, 12).map((game) => (
-            <Link
-              key={game.slug}
-              href={`/games/${game.slug}`}
-              className="group flex shrink-0 items-center gap-2.5 rounded-xl border border-lg-border bg-lg-surface px-3 py-2 transition hover:border-lg-bright hover:bg-lg-card"
-            >
-              {game.iconUrl ? (
-                <img
-                  src={game.iconUrl}
-                  alt=""
-                  className="h-7 w-7 shrink-0 rounded-md object-contain"
-                />
-              ) : (
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-lg-ocean/80 font-display text-xs font-black uppercase text-lg-sky">
-                  {game.title.slice(0, 2)}
-                </div>
-              )}
-              <div className="pr-1">
-                <p className="font-display text-sm font-bold uppercase leading-none tracking-wide text-lg-white transition group-hover:text-lg-sky">
-                  {game.title}
-                </p>
-                <p className="mt-0.5 text-[11px] text-lg-muted">{game.releaseWindow}</p>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <GameHubStrip games={games.slice(0, 16)} />
       </section>
 
-      {/* Clean Split Editorial Hero (Zero Text-on-Thumbnail Clash) */}
+      {/* Clean Split Editorial Hero */}
       {featured && (
         <section className="grid gap-6 lg:grid-cols-12">
           <Link
