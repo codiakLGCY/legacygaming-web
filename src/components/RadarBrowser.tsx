@@ -5,6 +5,9 @@ import { useState, useMemo, useEffect } from 'react';
 import {
   Flame,
   Calendar,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   X,
   CheckCircle2,
@@ -21,7 +24,7 @@ import type { RadarGame } from '@/lib/radar';
 
 type FocusFilter = 'all' | 'major' | 'indie' | 'covering' | 'open';
 type SortMode = 'date' | 'votes';
-type ViewMode = 'compact' | 'cards';
+type ViewMode = 'compact' | 'cards' | 'calendar';
 
 const PLATFORM_OPTIONS = ['ALL', 'PC', 'PS5', 'Xbox Series X|S', 'Switch 2', 'Mobile'];
 
@@ -32,6 +35,12 @@ const MONTH_ORDER = [
   'Apr 2027',
   'May 2027',
   'Jun 2027',
+  'Jul 2027',
+  'Aug 2027',
+  'Sep 2027',
+  'Oct 2027',
+  'Nov 2027',
+  'Dec 2027',
   'Q1 2027',
   'Q2 2027',
   'Q3 2027',
@@ -39,13 +48,31 @@ const MONTH_ORDER = [
   'TBA 2027'
 ];
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
+];
+
 function formatReleaseDate(raw: string, short = false): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     const d = new Date(`${raw}T00:00:00`);
     if (!Number.isNaN(d.getTime())) {
-      return d.toLocaleDateString('en-US', short
-        ? { month: 'short', day: 'numeric' }
-        : { month: 'short', day: 'numeric', year: 'numeric' }
+      return d.toLocaleDateString(
+        'en-US',
+        short
+          ? { month: 'short', day: 'numeric' }
+          : { month: 'short', day: 'numeric', year: 'numeric' }
       );
     }
   }
@@ -82,7 +109,7 @@ function platformPillStyle(platform: string): string {
 }
 
 function shortPlatformLabel(platform: string): string {
-  if (platform === 'Xbox Series X|S') return 'Xbox';
+  if (/xbox series x/i.test(platform)) return 'Xbox';
   return platform;
 }
 
@@ -149,6 +176,11 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const [votingSlugs, setVotingSlugs] = useState<Record<string, boolean>>({});
 
+  // Calendar View State (starts on Jan 2027)
+  const [calYear, setCalYear] = useState(2027);
+  const [calMonth, setCalMonth] = useState(0); // 0 = Jan
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
+
   // Reader Nomination Modal State
   const [nomOpen, setNomOpen] = useState(false);
   const [nomTitle, setNomTitle] = useState('');
@@ -193,7 +225,9 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
   const filteredGames = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     const list = games.filter((g) => {
-      if (selectedMonth !== 'ALL' && g.releaseMonth !== selectedMonth) return false;
+      if (viewMode !== 'calendar' && selectedMonth !== 'ALL' && g.releaseMonth !== selectedMonth) {
+        return false;
+      }
       if (focusFilter === 'major' && g.tier !== 'major') return false;
       if (focusFilter === 'indie' && g.tier !== 'indie') return false;
       if (focusFilter === 'covering' && g.coverageStatus !== 'covering') return false;
@@ -225,7 +259,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
       if (ma !== mb) return (ma === -1 ? 99 : ma) - (mb === -1 ? 99 : mb);
       return b.voteCount - a.voteCount;
     });
-  }, [games, selectedMonth, focusFilter, platformFilter, sortMode, searchText]);
+  }, [games, selectedMonth, focusFilter, platformFilter, sortMode, searchText, viewMode]);
 
   const groupedByMonth = useMemo(() => {
     if (sortMode === 'votes') {
@@ -246,6 +280,82 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
       })
       .map(([month, items]) => ({ month, items }));
   }, [filteredGames, sortMode]);
+
+  // Calendar Data
+  const gamesByDate = useMemo(() => {
+    const map = new Map<string, RadarGame[]>();
+    for (const g of filteredGames) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(g.releaseDate)) {
+        const list = map.get(g.releaseDate) || [];
+        list.push(g);
+        map.set(g.releaseDate, list);
+      }
+    }
+    return map;
+  }, [filteredGames]);
+
+  const calendarDays = useMemo(() => {
+    const firstDay = new Date(calYear, calMonth, 1).getDay();
+    const totalDays = new Date(calYear, calMonth + 1, 0).getDate();
+    const cells: { dateKey: string | null; dayNum: number | null }[] = [];
+
+    for (let i = 0; i < firstDay; i++) {
+      cells.push({ dateKey: null, dayNum: null });
+    }
+    for (let d = 1; d <= totalDays; d++) {
+      const mm = String(calMonth + 1).padStart(2, '0');
+      const dd = String(d).padStart(2, '0');
+      cells.push({ dateKey: `${calYear}-${mm}-${dd}`, dayNum: d });
+    }
+    return cells;
+  }, [calYear, calMonth]);
+
+  const currentMonthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-`;
+
+  const currentMonthReleaseKeys = useMemo(() => {
+    return Array.from(gamesByDate.keys())
+      .filter((k) => k.startsWith(currentMonthPrefix))
+      .sort();
+  }, [gamesByDate, currentMonthPrefix]);
+
+  // Auto-select first release date of the viewed month when switching months
+  useEffect(() => {
+    if (viewMode !== 'calendar') return;
+    if (selectedDateKey && selectedDateKey.startsWith(currentMonthPrefix)) return;
+    setSelectedDateKey(currentMonthReleaseKeys[0] || null);
+  }, [viewMode, currentMonthPrefix, currentMonthReleaseKeys, selectedDateKey]);
+
+  const selectedDayGames = useMemo(() => {
+    if (!selectedDateKey) return [];
+    return gamesByDate.get(selectedDateKey) || [];
+  }, [gamesByDate, selectedDateKey]);
+
+  const currentMonthAllGames = useMemo(() => {
+    const list: RadarGame[] = [];
+    for (const k of currentMonthReleaseKeys) {
+      list.push(...(gamesByDate.get(k) || []));
+    }
+    return list;
+  }, [currentMonthReleaseKeys, gamesByDate]);
+
+  const unscheduledCount = useMemo(() => {
+    return filteredGames.filter((g) => !/^\d{4}-\d{2}-\d{2}$/.test(g.releaseDate)).length;
+  }, [filteredGames]);
+
+  function shiftCalendarMonth(delta: number) {
+    let nextM = calMonth + delta;
+    let nextY = calYear;
+    if (nextM < 0) {
+      nextM = 11;
+      nextY--;
+    } else if (nextM > 11) {
+      nextM = 0;
+      nextY++;
+    }
+    setCalMonth(nextM);
+    setCalYear(nextY);
+    setSelectedDateKey(null);
+  }
 
   async function handleToggleVote(e: React.MouseEvent, slug: string) {
     e.stopPropagation();
@@ -348,27 +458,34 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
 
   return (
     <div>
-      {/* Month-by-Month Quick Jump Strip */}
+      {/* Month-by-Month Quick Jump Strip (hidden in Calendar mode since Calendar has its own month nav) */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
-          {availableMonths.map((month) => {
-            const active = selectedMonth === month;
-            return (
-              <button
-                key={month}
-                type="button"
-                onClick={() => setSelectedMonth(month)}
-                className={`shrink-0 rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
-                  active
-                    ? 'bg-lg-blue text-lg-white shadow-[0_0_16px_rgba(0,136,206,0.35)]'
-                    : 'border border-lg-border bg-lg-surface text-lg-silver hover:border-lg-bright hover:text-lg-white'
-                }`}
-              >
-                {month === 'ALL' ? 'All Windows' : month}
-              </button>
-            );
-          })}
-        </div>
+        {viewMode !== 'calendar' ? (
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+            {availableMonths.map((month) => {
+              const active = selectedMonth === month;
+              return (
+                <button
+                  key={month}
+                  type="button"
+                  onClick={() => setSelectedMonth(month)}
+                  className={`shrink-0 rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                    active
+                      ? 'bg-lg-blue text-lg-white shadow-[0_0_16px_rgba(0,136,206,0.35)]'
+                      : 'border border-lg-border bg-lg-surface text-lg-silver hover:border-lg-bright hover:text-lg-white'
+                  }`}
+                >
+                  {month === 'ALL' ? 'All Windows' : month}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 text-xs text-lg-silver">
+            <CalendarDays className="h-4 w-4 text-lg-sky" />
+            <span>Click any highlighted date to inspect releases on the right.</span>
+          </div>
+        )}
 
         <button
           type="button"
@@ -415,41 +532,45 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
             })}
           </div>
 
-          {/* Sort + Condensed/Card View Toggle */}
+          {/* Sort + 3-Way View Toggle */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setSortMode('date')}
-                className={`rounded-lg px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
-                  sortMode === 'date'
-                    ? 'bg-lg-blue text-lg-white'
-                    : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
-                }`}
-              >
-                Date
-              </button>
-              <button
-                type="button"
-                onClick={() => setSortMode('votes')}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
-                  sortMode === 'votes'
-                    ? 'bg-lg-blue text-lg-white'
-                    : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
-                }`}
-              >
-                <Flame className="h-3.5 w-3.5" />
-                Most Requested
-              </button>
-            </div>
+            {viewMode !== 'calendar' && (
+              <>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSortMode('date')}
+                    className={`rounded-lg px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                      sortMode === 'date'
+                        ? 'bg-lg-blue text-lg-white'
+                        : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
+                    }`}
+                  >
+                    Date
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortMode('votes')}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                      sortMode === 'votes'
+                        ? 'bg-lg-blue text-lg-white'
+                        : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
+                    }`}
+                  >
+                    <Flame className="h-3.5 w-3.5" />
+                    Most Requested
+                  </button>
+                </div>
 
-            <div className="h-5 w-px bg-lg-border" />
+                <div className="h-5 w-px bg-lg-border" />
+              </>
+            )}
 
             <div className="inline-flex rounded-lg border border-lg-border bg-lg-black/60 p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('compact')}
-                title="Condensed schedule view"
+                title="Condensed list view"
                 className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider transition ${
                   viewMode === 'compact'
                     ? 'bg-lg-ocean text-lg-white'
@@ -472,12 +593,25 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 <LayoutGrid className="h-3.5 w-3.5" />
                 Cards
               </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('calendar')}
+                title="Interactive calendar view"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider transition ${
+                  viewMode === 'calendar'
+                    ? 'bg-lg-ocean text-lg-white'
+                    : 'text-lg-muted hover:text-lg-white'
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                Calendar
+              </button>
             </div>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 pt-3">
-          {/* Platform Pills */}
+          {/* Platform Pills + Blue Highlight Legend */}
           <div className="flex flex-wrap items-center gap-1.5">
             {PLATFORM_OPTIONS.map((plat) => {
               const active = platformFilter === plat;
@@ -496,6 +630,11 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 </button>
               );
             })}
+
+            <span className="ml-2 hidden items-center gap-1.5 rounded-md border border-lg-blue/35 bg-lg-ocean/30 px-2 py-0.5 text-[11px] text-lg-sky sm:inline-flex">
+              <span className="h-2 w-2 rounded-full bg-lg-sky" />
+              Blue = Legacy Covering
+            </span>
           </div>
 
           {/* Search Input */}
@@ -512,8 +651,299 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
         </div>
       </div>
 
-      {/* Grouped Releases */}
-      {filteredGames.length === 0 ? (
+      {/* INTERACTIVE SPLIT CALENDAR VIEW */}
+      {viewMode === 'calendar' ? (
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* LEFT: Month Grid */}
+          <div className="rounded-2xl border border-lg-border bg-lg-surface/80 p-4 sm:p-5 lg:col-span-7">
+            <div className="mb-4 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => shiftCalendarMonth(-1)}
+                aria-label="Previous month"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-lg-border bg-lg-charcoal text-lg-silver transition hover:border-lg-bright hover:text-lg-white"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              <div className="text-center">
+                <h2 className="font-display text-2xl font-black uppercase tracking-wide text-lg-white">
+                  {MONTH_NAMES[calMonth]} {calYear}
+                </h2>
+                <p className="text-xs text-lg-sky">
+                  {currentMonthAllGames.length}{' '}
+                  {currentMonthAllGames.length === 1 ? 'dated release' : 'dated releases'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => shiftCalendarMonth(1)}
+                aria-label="Next month"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-lg-border bg-lg-charcoal text-lg-silver transition hover:border-lg-bright hover:text-lg-white"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Quick Month Jumpers for 2027 */}
+            <div className="no-scrollbar mb-4 flex gap-1 overflow-x-auto pb-1">
+              {MONTH_NAMES.slice(0, 6).map((mName, idx) => {
+                const active = calYear === 2027 && calMonth === idx;
+                return (
+                  <button
+                    key={mName}
+                    type="button"
+                    onClick={() => {
+                      setCalYear(2027);
+                      setCalMonth(idx);
+                      setSelectedDateKey(null);
+                    }}
+                    className={`shrink-0 rounded-md px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-wider transition ${
+                      active
+                        ? 'bg-lg-blue text-lg-white'
+                        : 'border border-lg-border bg-lg-black/40 text-lg-muted hover:text-lg-white'
+                    }`}
+                  >
+                    {mName.slice(0, 3)}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Weekday Headers */}
+            <div className="mb-1.5 grid grid-cols-7 gap-1 text-center font-display text-[11px] font-bold uppercase tracking-wider text-lg-muted">
+              {WEEKDAYS.map((d) => (
+                <div key={d} className="py-1">
+                  {d}
+                </div>
+              ))}
+            </div>
+
+            {/* Calendar Day Cells */}
+            <div className="grid grid-cols-7 gap-1.5">
+              {calendarDays.map((cell, idx) => {
+                if (!cell.dateKey || !cell.dayNum) {
+                  return <div key={`empty-${idx}`} className="h-16 rounded-xl bg-lg-black/20" />;
+                }
+
+                const dayGames = gamesByDate.get(cell.dateKey) || [];
+                const hasGames = dayGames.length > 0;
+                const hasCovering = dayGames.some((g) => g.coverageStatus === 'covering');
+                const hasIndie = dayGames.some((g) => g.tier === 'indie');
+                const isSelected = selectedDateKey === cell.dateKey;
+
+                return (
+                  <button
+                    key={cell.dateKey}
+                    type="button"
+                    onClick={() => setSelectedDateKey(cell.dateKey)}
+                    className={`relative flex h-16 flex-col items-start justify-between rounded-xl border p-2 text-left transition ${
+                      isSelected
+                        ? 'border-lg-sky bg-lg-blue/30 ring-1 ring-lg-sky/60'
+                        : hasCovering
+                          ? 'border-lg-blue/50 bg-lg-ocean/35 hover:border-lg-sky hover:bg-lg-ocean/50'
+                          : hasGames
+                            ? 'border-white/15 bg-lg-charcoal/80 hover:border-lg-bright'
+                            : 'border-white/5 bg-lg-black/35 text-lg-muted hover:border-white/15'
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span
+                        className={`font-display text-sm font-bold ${
+                          isSelected || hasGames ? 'text-lg-white' : 'text-lg-muted'
+                        }`}
+                      >
+                        {cell.dayNum}
+                      </span>
+                      {dayGames.length > 1 && (
+                        <span className="rounded bg-lg-black/70 px-1 font-display text-[10px] font-bold text-lg-sky">
+                          {dayGames.length}
+                        </span>
+                      )}
+                    </div>
+
+                    {hasGames && (
+                      <div className="flex items-center gap-1">
+                        {hasCovering && (
+                          <span className="h-2 w-2 rounded-full bg-lg-sky shadow-[0_0_6px_#7DC3E8]" />
+                        )}
+                        {hasIndie && <span className="h-2 w-2 rounded-full bg-amber-400" />}
+                        {!hasCovering && !hasIndie && (
+                          <span className="h-2 w-2 rounded-full bg-lg-silver" />
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Legend & Unscheduled Note */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-3 text-[11px] text-lg-muted">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-lg-sky" /> Legacy Covering
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-amber-400" /> Rising Indie
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-lg-silver" /> Major Release
+                </span>
+              </div>
+
+              {unscheduledCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('compact');
+                    setSelectedMonth('TBA 2027');
+                  }}
+                  className="font-display font-bold uppercase tracking-wider text-lg-sky hover:underline"
+                >
+                  +{unscheduledCount} Q1–TBA Games →
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT: Selected Date Details Panel */}
+          <div className="flex flex-col rounded-2xl border border-lg-border bg-lg-surface/80 p-4 sm:p-5 lg:col-span-5">
+            <div className="mb-4 border-b border-lg-border pb-3">
+              <p className="font-display text-xs font-bold uppercase tracking-[0.2em] text-lg-sky">
+                {selectedDateKey ? 'Releases On' : 'Month Overview'}
+              </p>
+              <h3 className="mt-0.5 font-display text-2xl font-black uppercase tracking-wide text-lg-white">
+                {selectedDateKey
+                  ? formatReleaseDate(selectedDateKey)
+                  : `${MONTH_NAMES[calMonth]} ${calYear}`}
+              </h3>
+            </div>
+
+            {selectedDateKey && selectedDayGames.length > 0 ? (
+              <div className="space-y-3">
+                {selectedDayGames.map((game) => {
+                  const isCovering = game.coverageStatus === 'covering';
+                  return (
+                    <div
+                      key={game.slug}
+                      onClick={() => setActiveSlug(game.slug)}
+                      className={`group flex cursor-pointer flex-col gap-3 rounded-xl border p-3.5 transition ${
+                        isCovering
+                          ? 'border-lg-blue/50 border-l-[3px] border-l-lg-sky bg-lg-ocean/30 hover:bg-lg-ocean/45'
+                          : 'border-lg-border bg-lg-charcoal/50 hover:border-lg-bright hover:bg-lg-charcoal/80'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-lg-black">
+                          {game.heroUrl ? (
+                            <img
+                              src={game.heroUrl}
+                              alt={game.title}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <img
+                              src="/logo.svg"
+                              alt=""
+                              className="h-full w-full object-contain p-2 opacity-20"
+                            />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h4 className="font-display text-lg font-black uppercase leading-tight tracking-wide text-lg-white group-hover:text-lg-sky">
+                              {game.title}
+                            </h4>
+                            {game.tier === 'indie' && (
+                              <span className="inline-flex items-center gap-0.5 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                <Sparkles className="h-2.5 w-2.5" />
+                                Indie
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-lg-muted">{game.genre}</p>
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {game.platforms.map((plat) => (
+                              <span
+                                key={plat}
+                                className={`rounded border px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider ${platformPillStyle(
+                                  plat
+                                )}`}
+                              >
+                                {shortPlatformLabel(plat)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {game.synopsis && (
+                        <p className="line-clamp-2 text-xs text-lg-silver/85">{game.synopsis}</p>
+                      )}
+
+                      <div className="flex items-center justify-between border-t border-white/5 pt-2.5">
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleVote(e, game.slug)}
+                          disabled={Boolean(votingSlugs[game.slug])}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider transition ${
+                            game.hasVoted
+                              ? 'border-lg-sky bg-lg-blue text-lg-white'
+                              : 'border-lg-border bg-lg-black/50 text-lg-silver hover:border-lg-sky hover:text-lg-white'
+                          }`}
+                        >
+                          <Flame
+                            className={`h-3 w-3 ${
+                              game.hasVoted ? 'fill-lg-white text-lg-white' : 'text-amber-400'
+                            }`}
+                          />
+                          {isCovering ? 'Hype' : 'Cover'}
+                          <span className="rounded bg-black/30 px-1 text-[11px]">
+                            {game.voteCount}
+                          </span>
+                        </button>
+
+                        <span className="inline-flex items-center gap-1 font-display text-xs font-bold uppercase tracking-wider text-lg-sky">
+                          Open Dossier <ArrowRight className="h-3.5 w-3.5" />
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col justify-between gap-4">
+                <p className="text-sm text-lg-muted">
+                  No major releases scheduled for this exact date.
+                </p>
+
+                {currentMonthReleaseKeys.length > 0 && (
+                  <div>
+                    <p className="mb-2 font-display text-xs font-bold uppercase tracking-wider text-lg-sky">
+                      Jump to a release day in {MONTH_NAMES[calMonth]}:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {currentMonthReleaseKeys.map((dk) => (
+                        <button
+                          key={dk}
+                          type="button"
+                          onClick={() => setSelectedDateKey(dk)}
+                          className="rounded-lg border border-lg-border bg-lg-charcoal px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider text-lg-white transition hover:border-lg-sky hover:text-lg-sky"
+                        >
+                          {formatReleaseDate(dk, true)} ({gamesByDate.get(dk)?.length || 0})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : filteredGames.length === 0 ? (
         <div className="rounded-2xl border border-lg-border bg-lg-surface p-12 text-center">
           <p className="text-sm text-lg-muted">No upcoming releases match your current filters.</p>
           <button
@@ -543,15 +973,20 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
               </div>
 
               {viewMode === 'compact' ? (
-                /* CONDENSED SCHEDULE VIEW */
-                <div className="overflow-hidden rounded-xl border border-lg-border bg-lg-surface/70 divide-y divide-white/5">
+                /* CONDENSED SCHEDULE VIEW (Blue Tint for Legacy Covering) */
+                <div className="divide-y divide-white/5 overflow-hidden rounded-xl border border-lg-border bg-lg-surface/70">
                   {items.map((game) => {
                     const countdown = getCountdownLabel(game.releaseDate);
+                    const isCovering = game.coverageStatus === 'covering';
                     return (
                       <div
                         key={game.slug}
                         onClick={() => setActiveSlug(game.slug)}
-                        className="group flex cursor-pointer flex-wrap items-center gap-3 px-3 py-2.5 transition hover:bg-lg-ocean/25 sm:flex-nowrap sm:px-4"
+                        className={`group flex cursor-pointer flex-wrap items-center gap-3 px-3 py-2.5 transition sm:flex-nowrap sm:px-4 ${
+                          isCovering
+                            ? 'border-l-[3px] border-l-lg-sky bg-lg-ocean/25 hover:bg-lg-ocean/40'
+                            : 'border-l-[3px] border-l-transparent hover:bg-white/[0.04]'
+                        }`}
                       >
                         {/* Mini 16:9 Art Thumbnail */}
                         <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
@@ -580,18 +1015,12 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                           </p>
                         </div>
 
-                        {/* Title + Badges + Genre */}
+                        {/* Title + Indie Badge + Genre */}
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="truncate font-display text-base font-black uppercase tracking-wide text-lg-white transition group-hover:text-lg-sky sm:text-lg">
                               {game.title}
                             </h3>
-                            {game.coverageStatus === 'covering' && (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-lg-blue px-1.5 py-0.5 font-display text-[10px] font-black uppercase tracking-wider text-lg-white">
-                                <CheckCircle2 className="h-2.5 w-2.5" />
-                                Covering
-                              </span>
-                            )}
                             {game.tier === 'indie' && (
                               <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
                                 <Sparkles className="h-2.5 w-2.5" />
@@ -637,7 +1066,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                               }`}
                             />
                             <span className="hidden sm:inline">
-                              {game.coverageStatus === 'covering' ? 'Hype' : 'Cover'}
+                              {isCovering ? 'Hype' : 'Cover'}
                             </span>
                             <span className="rounded bg-black/30 px-1 text-[11px]">
                               {game.voteCount}
@@ -651,15 +1080,20 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                   })}
                 </div>
               ) : (
-                /* TIGHTER 4-COLUMN CARDS VIEW */
+                /* 4-COLUMN CARDS VIEW (Blue Tint for Legacy Covering) */
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {items.map((game) => {
                     const countdown = getCountdownLabel(game.releaseDate);
+                    const isCovering = game.coverageStatus === 'covering';
                     return (
                       <article
                         key={game.slug}
                         onClick={() => setActiveSlug(game.slug)}
-                        className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-lg-border bg-lg-surface transition duration-200 hover:-translate-y-0.5 hover:border-lg-bright/80 hover:shadow-[0_10px_24px_rgba(0,136,206,0.16)]"
+                        className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(0,136,206,0.18)] ${
+                          isCovering
+                            ? 'border-lg-blue/60 bg-gradient-to-b from-lg-ocean/35 via-lg-surface to-lg-surface hover:border-lg-sky'
+                            : 'border-lg-border bg-lg-surface hover:border-lg-bright/80'
+                        }`}
                       >
                         <div className="relative h-36 w-full overflow-hidden bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
                           {game.heroUrl ? (
@@ -702,19 +1136,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                         </div>
 
                         <div className="flex flex-1 flex-col p-4">
-                          <div className="mb-1.5 flex items-center justify-between gap-2">
-                            {game.coverageStatus === 'covering' ? (
-                              <span className="inline-flex items-center gap-1 rounded bg-lg-blue px-1.5 py-0.5 font-display text-[10px] font-black uppercase tracking-wider text-lg-white">
-                                <CheckCircle2 className="h-2.5 w-2.5" />
-                                Legacy Covering
-                              </span>
-                            ) : (
-                              <span className="rounded border border-lg-border bg-lg-charcoal px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-lg-muted">
-                                On Our Radar
-                              </span>
-                            )}
-                          </div>
-
                           <h3 className="line-clamp-1 font-display text-lg font-black uppercase leading-tight tracking-wide text-lg-white transition group-hover:text-lg-sky">
                             {game.title}
                           </h3>
@@ -750,7 +1171,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                                   game.hasVoted ? 'fill-lg-white text-lg-white' : 'text-amber-400'
                                 }`}
                               />
-                              {game.coverageStatus === 'covering' ? 'Hype' : 'Cover'}
+                              {isCovering ? 'Hype' : 'Cover'}
                               <span className="rounded bg-black/30 px-1 text-[10px]">
                                 {game.voteCount}
                               </span>
