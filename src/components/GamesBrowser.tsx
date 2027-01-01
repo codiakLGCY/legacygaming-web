@@ -2,50 +2,50 @@
 
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
-import { ArrowRight } from 'lucide-react';
-import { GAME_HUBS, getArticlesByGame } from '@/lib/content';
+import { ArrowRight, Search } from 'lucide-react';
+import type { GameHub } from '@/lib/content';
 
-const PLATFORMS = ['All', 'PC', 'PS5', 'Xbox Series X|S', 'Switch 2'];
-
-export function GamesBrowser() {
-  const [selectedPlatform, setSelectedPlatform] = useState('All');
+export function GamesBrowser({ games }: { games: GameHub[] }) {
+  const [filterText, setFilterText] = useState('');
 
   const filteredGames = useMemo(() => {
-    if (selectedPlatform === 'All') return GAME_HUBS;
-    return GAME_HUBS.filter((g) => g.platforms.includes(selectedPlatform));
-  }, [selectedPlatform]);
+    const q = filterText.trim().toLowerCase();
+    if (!q) return games;
+    return games.filter(
+      (g) =>
+        g.title.toLowerCase().includes(q) ||
+        g.summary.toLowerCase().includes(q) ||
+        g.genre.toLowerCase().includes(q)
+    );
+  }, [filterText, games]);
 
   return (
     <div>
-      {/* Interactive Platform Filter Bar */}
-      <div className="mb-7 flex flex-wrap items-center gap-2">
-        <span className="mr-1 font-display text-xs font-bold uppercase tracking-widest text-lg-muted">
-          Platform:
+      {/* Instant Game Hub Filter */}
+      <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full max-w-md">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-lg-sky" />
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter Game Hubs by title..."
+            className="w-full rounded-xl border border-lg-border bg-lg-surface py-2.5 pl-10 pr-4 text-sm text-lg-white placeholder-lg-muted outline-none transition focus:border-lg-bright"
+          />
+        </div>
+        <span className="font-display text-xs font-bold uppercase tracking-widest text-lg-muted">
+          Showing {filteredGames.length} of {games.length} Hubs
         </span>
-        {PLATFORMS.map((platform) => {
-          const active = selectedPlatform === platform;
-          return (
-            <button
-              key={platform}
-              type="button"
-              onClick={() => setSelectedPlatform(platform)}
-              className={`rounded-lg px-3.5 py-1.5 font-display text-sm font-bold uppercase tracking-wider transition ${
-                active
-                  ? 'bg-lg-blue text-lg-white shadow-[0_0_16px_rgba(0,136,206,0.35)]'
-                  : 'border border-lg-border bg-lg-surface text-lg-silver/80 hover:border-lg-bright hover:text-lg-white'
-              }`}
-            >
-              {platform}
-            </button>
-          );
-        })}
       </div>
 
       {/* Game Hubs Grid */}
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {filteredGames.map((game) => {
-          const count = getArticlesByGame(game.slug).length;
-          return (
+      {filteredGames.length === 0 ? (
+        <div className="rounded-xl border border-lg-border bg-lg-surface p-10 text-center text-sm text-lg-muted">
+          No Game Hubs match &ldquo;{filterText}&rdquo;.
+        </div>
+      ) : (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredGames.map((game) => (
             <Link
               key={game.slug}
               href={`/games/${game.slug}`}
@@ -72,30 +72,17 @@ export function GamesBrowser() {
                 </h2>
                 <p className="mt-2 line-clamp-2 text-sm text-lg-muted">{game.summary}</p>
 
-                <div className="mt-4 flex flex-wrap gap-1.5">
-                  {game.platforms.map((platform) => (
-                    <span
-                      key={platform}
-                      className="rounded border border-white/10 bg-lg-charcoal px-2 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-lg-silver"
-                    >
-                      {platform}
-                    </span>
-                  ))}
-                </div>
-
                 <div className="mt-auto flex items-center justify-between border-t border-white/5 pt-4 font-display text-sm font-bold uppercase tracking-wider text-lg-sky">
-                  <span>
-                    {count} {count === 1 ? 'Piece' : 'Pieces'} of Coverage
-                  </span>
+                  <span>{game.releaseWindow}</span>
                   <span className="flex items-center gap-1 transition group-hover:translate-x-1">
                     Open Hub <ArrowRight className="h-4 w-4" />
                   </span>
                 </div>
               </div>
             </Link>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
