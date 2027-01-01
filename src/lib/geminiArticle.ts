@@ -100,9 +100,11 @@ Return STRICT JSON matching this exact shape:
     .filter(Boolean)
     .join('\n');
 
-  const endpoint = `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-    apiKey
-  )}`;
+  const endpoint =
+    'https://generativelanguage.googleapis.com/v1beta/models/' +
+    GEMINI_MODEL +
+    ':generateContent?key=' +
+    encodeURIComponent(apiKey);
 
   const res = await fetch(endpoint, {
     method: 'POST',
