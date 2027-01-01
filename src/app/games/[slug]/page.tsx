@@ -24,14 +24,35 @@ export default async function GameHubPage({
         <ArrowLeft className="h-3.5 w-3.5" /> Back to All Game Hubs
       </Link>
 
-      {/* Official Game Hub Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-lg-blue/40 bg-lg-black">
-        <img
-          src={game.coverImage}
-          alt={game.title}
-          className="absolute inset-0 h-full w-full object-cover opacity-45"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-lg-black via-lg-black/85 to-lg-black/35" />
+      {/* Official Game Hub Banner (with branded Legacy Gaming fallback when hero art is missing) */}
+      <section className="relative overflow-hidden rounded-2xl border border-lg-blue/40 bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
+        {game.coverImage ? (
+          <img
+            src={game.coverImage}
+            alt={game.title}
+            className="absolute inset-0 h-full w-full object-cover opacity-45"
+          />
+        ) : (
+          <>
+            <div
+              className="pointer-events-none absolute inset-0 opacity-[0.07]"
+              style={{
+                backgroundImage:
+                  'linear-gradient(to right, #7DC3E8 1px, transparent 1px), linear-gradient(to bottom, #7DC3E8 1px, transparent 1px)',
+                backgroundSize: '36px 36px'
+              }}
+            />
+            <div className="pointer-events-none absolute -right-12 -top-12 h-64 w-64 rounded-full bg-lg-blue/20 blur-3xl" />
+            <img
+              src="/logo.svg"
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-10 top-1/2 h-64 w-64 -translate-y-1/2 select-none opacity-[0.08]"
+            />
+          </>
+        )}
+
+        <div className="absolute inset-0 bg-gradient-to-r from-lg-black via-lg-black/80 to-lg-black/30" />
         <div className="absolute bottom-0 left-0 h-1 w-full bg-gradient-to-r from-lg-blue via-lg-sky to-transparent" />
 
         <div className="relative p-6 sm:p-10">
