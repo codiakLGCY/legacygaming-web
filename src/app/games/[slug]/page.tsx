@@ -24,14 +24,14 @@ export default async function GameHubPage({
         <ArrowLeft className="h-3.5 w-3.5" /> Back to All Game Hubs
       </Link>
 
-      {/* Game Hub Banner */}
+      {/* Official Game Hub Banner */}
       <section className="relative overflow-hidden rounded-2xl border border-lg-blue/40 bg-lg-black">
         <img
           src={game.coverImage}
           alt={game.title}
-          className="absolute inset-0 h-full w-full object-cover opacity-35"
+          className="absolute inset-0 h-full w-full object-cover opacity-45"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-lg-black via-lg-black/85 to-lg-black/40" />
+        <div className="absolute inset-0 bg-gradient-to-r from-lg-black via-lg-black/85 to-lg-black/35" />
         <div className="absolute bottom-0 left-0 h-1 w-full bg-gradient-to-r from-lg-blue via-lg-sky to-transparent" />
 
         <div className="relative p-6 sm:p-10">
@@ -44,12 +44,21 @@ export default async function GameHubPage({
             </span>
           </div>
 
-          <h1 className="mt-3 font-display text-4xl font-black uppercase tracking-wide text-lg-white sm:text-5xl">
-            {game.title}
-          </h1>
-          <p className="mt-1 font-display text-sm font-bold uppercase tracking-widest text-lg-sky">
-            {game.genre}
-          </p>
+          {game.logoUrl ? (
+            <div className="mt-4">
+              <img
+                src={game.logoUrl}
+                alt={game.title}
+                className="max-h-20 max-w-xs object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.85)] sm:max-h-24 sm:max-w-sm"
+              />
+              <h1 className="sr-only">{game.title}</h1>
+            </div>
+          ) : (
+            <h1 className="mt-3 font-display text-4xl font-black uppercase tracking-wide text-lg-white sm:text-5xl">
+              {game.title}
+            </h1>
+          )}
+
           <p className="mt-4 max-w-2xl text-sm leading-relaxed text-lg-silver/90 sm:text-base">
             {game.summary}
           </p>
