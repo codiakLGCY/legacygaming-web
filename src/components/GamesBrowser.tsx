@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, useMemo } from 'react';
 import { ArrowRight, Search, Flame } from 'lucide-react';
 import type { GameHub } from '@/lib/content';
+import { GameHubStrip } from './GameHubStrip';
 
 type SortOption = 'recent' | 'coverage' | 'alpha';
 
@@ -15,7 +16,7 @@ export function GamesBrowser({ games }: { games: GameHub[] }) {
   const topGames = useMemo(() => {
     return [...games]
       .sort((a, b) => (b.lastCoveredAt || 0) - (a.lastCoveredAt || 0))
-      .slice(0, 10);
+      .slice(0, 14);
   }, [games]);
 
   const availableLetters = useMemo(() => {
@@ -53,37 +54,14 @@ export function GamesBrowser({ games }: { games: GameHub[] }) {
 
   return (
     <div>
-      {/* Quick-Jump Strip for Most Recently Covered Games */}
+      {/* Quick-Jump Slider for Recently Covered Games */}
       {topGames.length > 0 && (
         <div className="mb-6">
           <div className="mb-2 flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.2em] text-lg-sky">
             <Flame className="h-3.5 w-3.5" />
             Quick Jump — Recently Covered
           </div>
-          <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-            {topGames.map((game) => (
-              <Link
-                key={game.slug}
-                href={`/games/${game.slug}`}
-                className="group flex shrink-0 items-center gap-2 rounded-lg border border-lg-border bg-lg-surface px-3 py-1.5 transition hover:border-lg-bright hover:bg-lg-card"
-              >
-                {game.iconUrl ? (
-                  <img
-                    src={game.iconUrl}
-                    alt=""
-                    className="h-5 w-5 shrink-0 rounded object-contain"
-                  />
-                ) : (
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-lg-ocean font-display text-[10px] font-black text-lg-sky">
-                    {game.title.slice(0, 2)}
-                  </span>
-                )}
-                <span className="font-display text-sm font-bold uppercase tracking-wide text-lg-white group-hover:text-lg-sky">
-                  {game.title}
-                </span>
-              </Link>
-            ))}
-          </div>
+          <GameHubStrip games={topGames} compact />
         </div>
       )}
 
