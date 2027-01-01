@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, Gamepad2, Sparkles, BookOpen, Newspaper } from 'lucide-react';
+import { ArrowRight, Gamepad2 } from 'lucide-react';
 import { getLiveSiteData } from '@/lib/content';
 import { ArticleCard } from '@/components/ArticleCard';
 import { GameHubStrip } from '@/components/GameHubStrip';
@@ -36,19 +36,13 @@ export default async function HomePage() {
       {/* Auto-Rotating Spotlight Hero + Highlighted Latest Drops */}
       <SpotlightHero items={spotlightItems} />
 
-      {/* Latest Reviews (Signature Series Elevated) */}
+      {/* Legacy Reviews */}
       {latestReviews.length > 0 && (
         <section className="mt-14">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-lg-border pb-4">
-            <div>
-              <div className="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.22em] text-lg-sky">
-                <Sparkles className="h-3.5 w-3.5" />
-                Brutally Honest Reviews
-              </div>
-              <h2 className="mt-1 font-display text-3xl font-black uppercase tracking-wide text-lg-white">
-                Latest Reviews
-              </h2>
-            </div>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-lg-border pb-4">
+            <h2 className="font-display text-3xl font-black uppercase tracking-wide text-lg-white">
+              Legacy Reviews
+            </h2>
             <Link
               href="/reviews"
               className="inline-flex items-center gap-1.5 rounded-lg border border-lg-border bg-lg-surface px-3.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-lg-sky transition hover:border-lg-bright hover:text-lg-white"
@@ -65,19 +59,13 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* Latest Guides & Wish I Knew Sooner */}
+      {/* Legacy Guides */}
       {latestGuides.length > 0 && (
         <section className="mt-14">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-lg-border pb-4">
-            <div>
-              <div className="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.22em] text-lg-sky">
-                <BookOpen className="h-3.5 w-3.5" />
-                Wish I Knew Sooner &amp; Deep-Dive Builds
-              </div>
-              <h2 className="mt-1 font-display text-3xl font-black uppercase tracking-wide text-lg-white">
-                Latest Guides &amp; Tips
-              </h2>
-            </div>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-lg-border pb-4">
+            <h2 className="font-display text-3xl font-black uppercase tracking-wide text-lg-white">
+              Legacy Guides
+            </h2>
             <Link
               href="/guides"
               className="inline-flex items-center gap-1.5 rounded-lg border border-lg-border bg-lg-surface px-3.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-lg-sky transition hover:border-lg-bright hover:text-lg-white"
@@ -94,19 +82,13 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* Latest News & Events */}
+      {/* News & Events */}
       {latestNews.length > 0 && (
         <section className="mt-14">
-          <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-lg-border pb-4">
-            <div>
-              <div className="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.22em] text-lg-sky">
-                <Newspaper className="h-3.5 w-3.5" />
-                Showcases, Sales &amp; Roundups
-              </div>
-              <h2 className="mt-1 font-display text-3xl font-black uppercase tracking-wide text-lg-white">
-                News &amp; Events
-              </h2>
-            </div>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-lg-border pb-4">
+            <h2 className="font-display text-3xl font-black uppercase tracking-wide text-lg-white">
+              News &amp; Events
+            </h2>
             <Link
               href="/news"
               className="inline-flex items-center gap-1.5 rounded-lg border border-lg-border bg-lg-surface px-3.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-lg-sky transition hover:border-lg-bright hover:text-lg-white"
