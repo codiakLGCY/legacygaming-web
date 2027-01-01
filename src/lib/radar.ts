@@ -1,5 +1,6 @@
 import { ensureSchema, getPool } from './db';
 import { fetchSteamGridDBArtwork } from './steamgriddb';
+import { GAME_OVERRIDES } from './gameOverrides';
 import { slugify } from './youtube';
 
 export type RadarTier = 'major' | 'indie';
@@ -45,12 +46,61 @@ export interface SyncedRadarInput {
   coverageStatus?: RadarCoverageStatus;
 }
 
-const CATALOG_VERSION = '2027-v3-zero-votes';
+const KNOWN_INDIE_SLUGS = new Set([
+  'emberville',
+  'tankrat',
+  'tank-rat',
+  'frostrail',
+  'hunger',
+  'god-save-birmingham',
+  'no-rest-for-the-wicked',
+  'out-of-words',
+  'beautiful-light',
+  'pvkk-planetenverteidigungskanonenkommandant',
+  'light-no-fire',
+  'temtem-pioneers',
+  'nakwon-last-paradise',
+  'nodus-fall',
+  'ontos'
+]);
+
+const FORCE_ART_REFRESH_SLUGS = new Set([
+  'tankrat',
+  'tank-rat',
+  'frostrail',
+  'titan-quest-2',
+  'titan-quest-ii',
+  'emberville',
+  'megaman-dual-override',
+  'mega-man-dual-override',
+  'fable',
+  'exodus'
+]);
+
+const CATALOG_VERSION = '2027-v4-art-indie-fix';
 
 const globalForRadar = globalThis as unknown as {
   radarSyncedVersion?: string;
   radarSyncPromise?: Promise<void>;
 };
+
+function normalizePlatforms(raw: unknown): string[] {
+  const arr = Array.isArray(raw) ? raw.map((p) => String(p).trim()).filter(Boolean) : [];
+  const out: string[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    const cur = arr[i];
+    const next = arr[i + 1];
+    // Rejoin accidentally split "Xbox Series X" + "S"
+    if (/^xbox series x$/i.test(cur) && /^s$/i.test(next || '')) {
+      out.push('Xbox Series X|S');
+      i++;
+      continue;
+    }
+    if (/^s$/i.test(cur)) continue;
+    if (!out.includes(cur)) out.push(cur);
+  }
+  return out.length > 0 ? out : ['PC'];
+}
 
 function mapRow(row: Record<string, unknown>): RadarGame {
   return {
@@ -58,7 +108,7 @@ function mapRow(row: Record<string, unknown>): RadarGame {
     title: String(row.title || ''),
     releaseDate: String(row.release_date || 'TBA 2027'),
     releaseMonth: String(row.release_month || 'TBA 2027'),
-    platforms: Array.isArray(row.platforms) ? (row.platforms as string[]) : [],
+    platforms: normalizePlatforms(row.platforms),
     genre: String(row.genre || ''),
     multiplayer: String(row.multiplayer || ''),
     synopsis: String(row.synopsis || ''),
@@ -107,16 +157,49 @@ export async function syncRadarCatalog(): Promise<void> {
     const pool = getPool();
     if (!ready || !pool) return;
 
-    // Recalculate every game's vote_count strictly from real rows in radar_votes
-    await pool.query(`
-      UPDATE radar_games g
-      SET vote_count = (
-        SELECT COUNT(*)::int
-        FROM radar_votes v
-        WHERE v.game_slug = g.slug
-      ),
-      updated_at = NOW()
-    `);
+    // 1. Tag known indie games cleanly
+    const indieSlugs = Array.from(KNOWN_INDIE_SLUGS);
+    await pool.query(
+      `UPDATE radar_games SET tier = 'indie', updated_at = NOW() WHERE slug = ANY($1::text[])`,
+      [indieSlugs]
+    );
+
+    // 2. Refresh artwork for any flagged/missing titles using exact Steam App IDs
+    const targetsRes = await pool.query(
+      `
+      SELECT slug, title, steam_app_id, hero_url
+      FROM radar_games
+      WHERE status = 'published'
+        AND (hero_url IS NULL OR hero_url = '' OR slug = ANY($1::text[]))
+      `,
+      [Array.from(FORCE_ART_REFRESH_SLUGS)]
+    );
+
+    for (const row of targetsRes.rows) {
+      const slug = String(row.slug);
+      const title = String(row.title);
+      const overrideAppId = GAME_OVERRIDES[slug]?.steamAppId;
+      const appId = overrideAppId || (typeof row.steam_app_id === 'number' ? row.steam_app_id : undefined);
+
+      const art = await fetchSteamGridDBArtwork(title, slug, appId);
+      const steamFallback = appId
+        ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`
+        : null;
+      const finalHero = art.heroUrl || steamFallback || (row.hero_url ? String(row.hero_url) : null);
+
+      await pool.query(
+        `
+        UPDATE radar_games
+        SET steam_app_id = COALESCE($2, steam_app_id),
+            hero_url = $3,
+            logo_url = $4,
+            icon_url = COALESCE($5, icon_url),
+            updated_at = NOW()
+        WHERE slug = $1
+        `,
+        [slug, appId || null, finalHero, art.logoUrl || null, art.iconUrl || null]
+      );
+    }
 
     globalForRadar.radarSyncedVersion = CATALOG_VERSION;
   })().finally(() => {
@@ -134,17 +217,18 @@ export async function upsertSyncedRadarGames(
   if (!ready || !pool) throw new Error('Database not available');
 
   const existingRes = await pool.query(
-    'SELECT slug, hero_url, logo_url, icon_url FROM radar_games'
+    'SELECT slug, hero_url, logo_url, icon_url, tier FROM radar_games'
   );
   const existingMap = new Map<
     string,
-    { heroUrl?: string; logoUrl?: string; iconUrl?: string }
+    { heroUrl?: string; logoUrl?: string; iconUrl?: string; tier?: string }
   >();
   for (const r of existingRes.rows) {
     existingMap.set(String(r.slug), {
       heroUrl: r.hero_url ? String(r.hero_url) : undefined,
       logoUrl: r.logo_url ? String(r.logo_url) : undefined,
-      iconUrl: r.icon_url ? String(r.icon_url) : undefined
+      iconUrl: r.icon_url ? String(r.icon_url) : undefined,
+      tier: r.tier ? String(r.tier) : undefined
     });
   }
 
@@ -161,37 +245,46 @@ export async function upsertSyncedRadarGames(
 
     const releaseDate = String(raw.releaseDate || 'TBA 2027').trim() || 'TBA 2027';
     const releaseMonth = deriveReleaseMonth(releaseDate, raw.releaseMonth);
-    const platforms =
-      Array.isArray(raw.platforms) && raw.platforms.length > 0
-        ? raw.platforms.map((p) => String(p).trim()).filter(Boolean)
-        : ['PC'];
+    const platforms = normalizePlatforms(raw.platforms);
     const genre = String(raw.genre || '').trim();
     const multiplayer = String(raw.multiplayer || '').trim();
     const synopsis = String(raw.synopsis || '').trim();
     const trailerYoutubeId = raw.trailerYoutubeId ? String(raw.trailerYoutubeId).trim() : null;
     const storeUrl = raw.storeUrl ? String(raw.storeUrl).trim() : null;
+    const overrideAppId = GAME_OVERRIDES[slug]?.steamAppId;
     const steamAppId =
-      typeof raw.steamAppId === 'number' && Number.isFinite(raw.steamAppId)
+      overrideAppId ||
+      (typeof raw.steamAppId === 'number' && Number.isFinite(raw.steamAppId)
         ? raw.steamAppId
-        : null;
-    const tier: RadarTier = raw.tier === 'indie' ? 'indie' : 'major';
+        : null);
+
+    const existing = existingMap.get(slug);
+    const tier: RadarTier =
+      raw.tier === 'indie' ||
+      KNOWN_INDIE_SLUGS.has(slug) ||
+      /\bindie\b/i.test(genre) ||
+      (!raw.tier && existing?.tier === 'indie')
+        ? 'indie'
+        : 'major';
+
     const coverageStatus: RadarCoverageStatus =
       raw.coverageStatus === 'covering' ? 'covering' : 'open';
 
-    const existing = existingMap.get(slug);
+    const shouldRefreshArt =
+      FORCE_ART_REFRESH_SLUGS.has(slug) || !existing?.heroUrl || !existing?.logoUrl;
+
     let heroUrl = raw.heroUrl ? String(raw.heroUrl).trim() : existing?.heroUrl || null;
     let logoUrl = existing?.logoUrl || null;
     let iconUrl = existing?.iconUrl || null;
 
-    // Fetch SteamGridDB art only when missing
-    if (!heroUrl || !logoUrl || !iconUrl) {
-      const art = await fetchSteamGridDBArtwork(title, slug);
+    if (shouldRefreshArt) {
+      const art = await fetchSteamGridDBArtwork(title, slug, steamAppId || undefined);
       const steamFallback = steamAppId
         ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamAppId}/header.jpg`
         : null;
-      heroUrl = heroUrl || art.heroUrl || steamFallback;
-      logoUrl = logoUrl || art.logoUrl || null;
-      iconUrl = iconUrl || art.iconUrl || null;
+      heroUrl = art.heroUrl || raw.heroUrl?.trim() || steamFallback || heroUrl;
+      logoUrl = art.logoUrl || logoUrl;
+      iconUrl = art.iconUrl || iconUrl;
     }
 
     await pool.query(
@@ -383,8 +476,7 @@ export async function nominateRadarGame(input: {
   }
 
   const art = await fetchSteamGridDBArtwork(cleanTitle, slug);
-  const platforms =
-    input.platforms && input.platforms.length > 0 ? input.platforms : ['PC'];
+  const platforms = normalizePlatforms(input.platforms);
 
   await pool.query(
     `
