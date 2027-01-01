@@ -1,4 +1,6 @@
 export interface GameArtOverride {
+  /** Exact Steam App ID for a 100% locked SteamGridDB match */
+  steamAppId?: number;
   /** Better search term for SteamGridDB (e.g., "Grand Theft Auto VI") */
   searchName?: string;
   /** Optional direct URLs if you want to pin custom art manually */
@@ -8,8 +10,7 @@ export interface GameArtOverride {
 }
 
 /**
- * Keyed by Game Hub slug (e.g. "gta-6", "space-marine-2").
- * Keeps console exclusives and abbreviated playlist names 100% accurate.
+ * Keyed by Game Hub slug (e.g. "gta-6", "deadlock", "hunger").
  */
 export const GAME_OVERRIDES: Record<string, GameArtOverride> = {
   'gta-6': {
@@ -23,5 +24,11 @@ export const GAME_OVERRIDES: Record<string, GameArtOverride> = {
   },
   'dawn-of-war-4': {
     searchName: 'Warhammer 40,000: Dawn of War IV'
+  },
+  deadlock: {
+    steamAppId: 1422450
+  },
+  hunger: {
+    steamAppId: 1752080
   }
 };
