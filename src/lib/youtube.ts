@@ -5,7 +5,6 @@ const CHANNEL_HANDLE = 'LegacyGamingUS';
 export const REVIEWS_PLAYLIST_ID = 'PL3cd64h-4d1A6UKS5YS51Qg-FEdwD1wsW';
 const REVALIDATE_SECONDS = 1800; // 30-minute cache
 
-// Playlists that shouldn't become individual Game Hubs
 const NON_GAME_PLAYLIST_PATTERNS = [
   /brutally honest review/i,
   /\breviews?\b/i,
@@ -77,6 +76,11 @@ interface YTVideo {
   contentDetails: {
     duration: string;
   };
+}
+
+export interface YouTubeSiteData {
+  games: GameHub[];
+  articles: Article[];
 }
 
 function getApiKey(): string | null {
@@ -187,7 +191,7 @@ function buildSectionsFromDescription(desc: string, title: string): { heading: s
   }
 
   return paragraphs.map((p, idx) => ({
-    heading: idx === 0 ? 'Overview' : idx === 1 ? 'Key Details & Timestamps' : `More Info`,
+    heading: idx === 0 ? 'Overview' : idx === 1 ? 'Key Details & Timestamps' : 'More Info',
     body: p
   }));
 }
@@ -214,7 +218,6 @@ function classifyVideo(title: string, isInReviewsPlaylist: boolean): ContentCate
 
 function matchGameHub(title: string, hubs: GameHub[]): GameHub | undefined {
   const lower = title.toLowerCase();
-  // Sort longest title first so specific sequels match before shorter names
   const sorted = [...hubs].sort((a, b) => b.title.length - a.title.length);
   return sorted.find((hub) => hub.title.length >= 3 && lower.includes(hub.title.toLowerCase()));
 }
@@ -263,11 +266,7 @@ async function fetchVideosByIds(ids: string[]): Promise> {
   return map;
 }
 
-function toArticle(
-  video: YTVideo,
-  category: ContentCategory,
-  matchedHub?: GameHub
-): Article {
+function toArticle(video: YTVideo, category: ContentCategory, matchedHub?: GameHub): Article {
   const title = decodeHtml(video.snippet.title);
   const desc = video.snippet.description || '';
   const seconds = parseIsoDurationSeconds(video.contentDetails?.duration || '');
@@ -298,16 +297,12 @@ function toArticle(
   };
 }
 
-export async function fetchYouTubeSiteData(): Promise<{
-  games: GameHub[];
-  articles: Article[];
-} | null> {
+export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
   if (!getApiKey()) return null;
 
   const channel = await fetchChannelInfo();
   if (!channel) return null;
 
-  // Fetch channel playlists, Reviews playlist, and latest uploads in parallel
   const [playlistsRes, reviewItems, uploadItems] = await Promise.all([
     ytFetch<{ items?: YTPlaylist[] }>('playlists', {
       part: 'snippet,contentDetails',
@@ -339,7 +334,6 @@ export async function fetchYouTubeSiteData(): Promise<{
       };
     });
 
-  // Deduplicate Game Hub slugs if two playlists clean to the same name
   const seenGameSlugs = new Set<string>();
   const uniqueGames = games.filter((g) => {
     if (!g.slug || seenGameSlugs.has(g.slug)) return false;
@@ -347,7 +341,6 @@ export async function fetchYouTubeSiteData(): Promise<{
     return true;
   });
 
-  // Collect video IDs from both Reviews playlist and latest Uploads
   const reviewVideoIds = new Set(
     reviewItems
       .map((i) => i.contentDetails?.videoId || i.snippet?.resourceId?.videoId || '')
@@ -366,10 +359,7 @@ export async function fetchYouTubeSiteData(): Promise<{
     if (!video) continue;
 
     const seconds = parseIsoDurationSeconds(video.contentDetails?.duration || '');
-    const isShort =
-      seconds > 0 &&
-      seconds <= 180 &&
-      !reviewVideoIds.has(id);
+    const isShort = seconds > 0 && seconds <= 180 && !reviewVideoIds.has(id);
     const hasShortsTag = /#shorts\b/i.test(`${video.snippet.title} ${video.snippet.description}`);
 
     if (isShort || hasShortsTag) continue;
@@ -379,7 +369,6 @@ export async function fetchYouTubeSiteData(): Promise<{
     articles.push(toArticle(video, category, matchedHub));
   }
 
-  // Sort newest first
   articles.sort((a, b) => {
     const va = videoMap.get(a.youtubeId || '');
     const vb = videoMap.get(b.youtubeId || '');
