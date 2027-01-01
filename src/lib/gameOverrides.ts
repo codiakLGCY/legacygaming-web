@@ -43,6 +43,30 @@ export const GAME_OVERRIDES: Record<string, GameArtOverride> = {
   'no-rest-for-the-wicked': {
     steamAppId: 1371980
   },
+  tankrat: {
+    steamAppId: 1637460
+  },
+  'tank-rat': {
+    steamAppId: 1637460
+  },
+  frostrail: {
+    steamAppId: 3517740
+  },
+  emberville: {
+    steamAppId: 2295170
+  },
+  'titan-quest-2': {
+    steamAppId: 1154030
+  },
+  'titan-quest-ii': {
+    steamAppId: 1154030
+  },
+  'megaman-dual-override': {
+    searchName: 'Mega Man: Dual Override'
+  },
+  'mega-man-dual-override': {
+    searchName: 'Mega Man: Dual Override'
+  },
   'the-cube': {
     searchName: 'The CUBE Atomic Heart'
   }
