@@ -19,12 +19,54 @@ export interface GeminiDraftOutput {
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-function cleanJsonString(raw: string): string {
-  return raw
+function parseGeminiJson(raw: string): Record<string, unknown> {
+  const stripped = raw
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
+
+  try {
+    return JSON.parse(stripped) as Record<string, unknown>;
+  } catch {
+    // Escape raw newlines, tabs, or control characters that appear inside JSON string literals
+    let fixed = '';
+    let inString = false;
+    let escaped = false;
+
+    for (let i = 0; i < stripped.length; i++) {
+      const ch = stripped[i];
+      const code = stripped.charCodeAt(i);
+
+      if (inString) {
+        if (escaped) {
+          fixed += ch;
+          escaped = false;
+        } else if (ch === '\\') {
+          fixed += ch;
+          escaped = true;
+        } else if (ch === '"') {
+          fixed += ch;
+          inString = false;
+        } else if (ch === '\n') {
+          fixed += '\\n';
+        } else if (ch === '\r') {
+          fixed += '\\r';
+        } else if (ch === '\t') {
+          fixed += '\\t';
+        } else if (code < 0x20) {
+          fixed += ' ';
+        } else {
+          fixed += ch;
+        }
+      } else {
+        if (ch === '"') inString = true;
+        fixed += ch;
+      }
+    }
+
+    return JSON.parse(fixed) as Record<string, unknown>;
+  }
 }
 
 export async function draftArticleWithGemini(input: {
@@ -101,7 +143,7 @@ Return STRICT JSON matching this exact shape:
     .join('\n');
 
   const endpoint =
-    'https://generativelanguage.googleapis.com/v1beta/models/' +
+    '[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)' +
     GEMINI_MODEL +
     ':generateContent?key=' +
     encodeURIComponent(apiKey);
@@ -140,7 +182,7 @@ Return STRICT JSON matching this exact shape:
     throw new Error('Gemini returned an empty response.');
   }
 
-  const parsed = JSON.parse(cleanJsonString(rawText)) as Partial<GeminiDraftOutput>;
+  const parsed = parseGeminiJson(rawText) as Partial<GeminiDraftOutput>;
   const category: ArticleCategory =
     parsed.category === 'review' || parsed.category === 'guide' ? parsed.category : 'news';
 
