@@ -5,6 +5,7 @@ import './globals.css';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { siteConfig } from '@/lib/siteConfig';
+import { getLiveSiteData } from '@/lib/content';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -29,11 +30,13 @@ export const metadata: Metadata = {
   description: siteConfig.tagline
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const { games, articles } = await getLiveSiteData();
+
   return (
     <html lang="en" className={`dark ${inter.variable} ${flamaCond.variable}`}>
       <body className="flex min-h-screen flex-col font-sans text-lg-white antialiased">
-        <Navbar />
+        <Navbar games={games} articles={articles} />
         <main className="flex-1">{children}</main>
         <Footer />
       </body>
