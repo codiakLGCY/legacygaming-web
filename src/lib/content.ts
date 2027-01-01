@@ -19,6 +19,7 @@ export interface GameHub {
   logoUrl?: string;
   playlistId?: string;
   videoCount?: number;
+  lastCoveredAt?: number;
 }
 
 export interface QuickReview {
@@ -67,7 +68,8 @@ export const GAME_HUBS: GameHub[] = [
     accentColor: '#0088CE',
     coverImage:
       'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1200&q=80',
-    videoCount: 1
+    videoCount: 1,
+    lastCoveredAt: Date.now()
   },
   {
     slug: 'aniimo',
@@ -80,7 +82,8 @@ export const GAME_HUBS: GameHub[] = [
     accentColor: '#7DC3E8',
     coverImage:
       'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1200&q=80',
-    videoCount: 1
+    videoCount: 1,
+    lastCoveredAt: Date.now() - 86400000
   }
 ];
 
@@ -101,7 +104,7 @@ export const ARTICLES: Article[] = [
       'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1200&q=80',
     quickReview: {
       verdict:
-        'Fable nails the charm, sharp writing, and reactive world that made the originals special—even if its late-game combat loop gets a little repetitive. If you love RPGs that actually remember your choices, this is an easy recommendation.',
+        'Fable nails the charm, sharp writing, and reactive world that made the originals special—even if its late-game combat loop gets a little repetitive.',
       playIf: [
         'You want an open-world RPG with genuine humor and meaningful player choices',
         'You enjoy fluid melee-plus-magic combat that rewards experimentation'
