@@ -1,6 +1,5 @@
 import { ensureSchema, getPool } from './db';
-import { fetchSteamGridDBArtwork } from './steamgriddb';
-import { GAME_OVERRIDES } from './gameOverrides';
+import { resolveRadarArtwork } from './steamgriddb';
 import { slugify } from './youtube';
 
 export type RadarTier = 'major' | 'indie';
@@ -46,38 +45,7 @@ export interface SyncedRadarInput {
   coverageStatus?: RadarCoverageStatus;
 }
 
-const KNOWN_INDIE_SLUGS = new Set([
-  'emberville',
-  'tankrat',
-  'tank-rat',
-  'frostrail',
-  'hunger',
-  'god-save-birmingham',
-  'no-rest-for-the-wicked',
-  'out-of-words',
-  'beautiful-light',
-  'pvkk-planetenverteidigungskanonenkommandant',
-  'light-no-fire',
-  'temtem-pioneers',
-  'nakwon-last-paradise',
-  'nodus-fall',
-  'ontos'
-]);
-
-const FORCE_ART_REFRESH_SLUGS = new Set([
-  'tankrat',
-  'tank-rat',
-  'frostrail',
-  'titan-quest-2',
-  'titan-quest-ii',
-  'emberville',
-  'megaman-dual-override',
-  'mega-man-dual-override',
-  'fable',
-  'exodus'
-]);
-
-const CATALOG_VERSION = '2027-v4-art-indie-fix';
+const CATALOG_VERSION = '2027-v5-auto-art';
 
 const globalForRadar = globalThis as unknown as {
   radarSyncedVersion?: string;
@@ -90,7 +58,6 @@ function normalizePlatforms(raw: unknown): string[] {
   for (let i = 0; i < arr.length; i++) {
     const cur = arr[i];
     const next = arr[i + 1];
-    // Rejoin accidentally split "Xbox Series X" + "S"
     if (/^xbox series x$/i.test(cur) && /^s$/i.test(next || '')) {
       out.push('Xbox Series X|S');
       i++;
@@ -100,6 +67,12 @@ function normalizePlatforms(raw: unknown): string[] {
     if (!out.includes(cur)) out.push(cur);
   }
   return out.length > 0 ? out : ['PC'];
+}
+
+function extractSteamAppIdFromUrl(url?: string | null): number | undefined {
+  if (!url) return undefined;
+  const m = url.match(/store\.steampowered\.com\/app\/(\d+)/i);
+  return m ? Number(m[1]) : undefined;
 }
 
 function mapRow(row: Record<string, unknown>): RadarGame {
@@ -157,47 +130,41 @@ export async function syncRadarCatalog(): Promise<void> {
     const pool = getPool();
     if (!ready || !pool) return;
 
-    // 1. Tag known indie games cleanly
-    const indieSlugs = Array.from(KNOWN_INDIE_SLUGS);
-    await pool.query(
-      `UPDATE radar_games SET tier = 'indie', updated_at = NOW() WHERE slug = ANY($1::text[])`,
-      [indieSlugs]
-    );
-
-    // 2. Refresh artwork for any flagged/missing titles using exact Steam App IDs
-    const targetsRes = await pool.query(
-      `
-      SELECT slug, title, steam_app_id, hero_url
+    // One-time sweep to upgrade all published games onto the 3-tier automated image pipeline
+    const res = await pool.query(`
+      SELECT slug, title, steam_app_id, store_url, hero_url
       FROM radar_games
       WHERE status = 'published'
-        AND (hero_url IS NULL OR hero_url = '' OR slug = ANY($1::text[]))
-      `,
-      [Array.from(FORCE_ART_REFRESH_SLUGS)]
-    );
+    `);
 
-    for (const row of targetsRes.rows) {
-      const slug = String(row.slug);
-      const title = String(row.title);
-      const overrideAppId = GAME_OVERRIDES[slug]?.steamAppId;
-      const appId = overrideAppId || (typeof row.steam_app_id === 'number' ? row.steam_app_id : undefined);
+    const rows = res.rows;
+    const BATCH_SIZE = 6;
+    for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+      const batch = rows.slice(i, i + BATCH_SIZE);
+      await Promise.all(
+        batch.map(async (row) => {
+          const slug = String(row.slug);
+          const title = String(row.title);
+          const appId =
+            (typeof row.steam_app_id === 'number' ? row.steam_app_id : undefined) ||
+            extractSteamAppIdFromUrl(row.store_url ? String(row.store_url) : undefined);
 
-      const art = await fetchSteamGridDBArtwork(title, slug, appId);
-      const steamFallback = appId
-        ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`
-        : null;
-      const finalHero = art.heroUrl || steamFallback || (row.hero_url ? String(row.hero_url) : null);
+          const art = await resolveRadarArtwork({ title, steamAppId: appId });
+          if (!art.heroUrl && !art.logoUrl && !art.iconUrl) return;
 
-      await pool.query(
-        `
-        UPDATE radar_games
-        SET steam_app_id = COALESCE($2, steam_app_id),
-            hero_url = $3,
-            logo_url = $4,
-            icon_url = COALESCE($5, icon_url),
-            updated_at = NOW()
-        WHERE slug = $1
-        `,
-        [slug, appId || null, finalHero, art.logoUrl || null, art.iconUrl || null]
+          await pool.query(
+            `
+            UPDATE radar_games
+            SET steam_app_id = COALESCE($2, steam_app_id),
+                hero_url = COALESCE($3, hero_url),
+                logo_url = $4,
+                icon_url = COALESCE($5, icon_url),
+                updated_at = NOW()
+            WHERE slug = $1
+            `,
+            [slug, appId || null, art.heroUrl || null, art.logoUrl || null, art.iconUrl || null]
+          );
+        })
       );
     }
 
@@ -217,17 +184,24 @@ export async function upsertSyncedRadarGames(
   if (!ready || !pool) throw new Error('Database not available');
 
   const existingRes = await pool.query(
-    'SELECT slug, hero_url, logo_url, icon_url, tier FROM radar_games'
+    'SELECT slug, hero_url, logo_url, icon_url, steam_app_id, tier FROM radar_games'
   );
   const existingMap = new Map<
     string,
-    { heroUrl?: string; logoUrl?: string; iconUrl?: string; tier?: string }
+    {
+      heroUrl?: string;
+      logoUrl?: string;
+      iconUrl?: string;
+      steamAppId?: number;
+      tier?: string;
+    }
   >();
   for (const r of existingRes.rows) {
     existingMap.set(String(r.slug), {
       heroUrl: r.hero_url ? String(r.hero_url) : undefined,
       logoUrl: r.logo_url ? String(r.logo_url) : undefined,
       iconUrl: r.icon_url ? String(r.icon_url) : undefined,
+      steamAppId: typeof r.steam_app_id === 'number' ? r.steam_app_id : undefined,
       tier: r.tier ? String(r.tier) : undefined
     });
   }
@@ -251,17 +225,18 @@ export async function upsertSyncedRadarGames(
     const synopsis = String(raw.synopsis || '').trim();
     const trailerYoutubeId = raw.trailerYoutubeId ? String(raw.trailerYoutubeId).trim() : null;
     const storeUrl = raw.storeUrl ? String(raw.storeUrl).trim() : null;
-    const overrideAppId = GAME_OVERRIDES[slug]?.steamAppId;
+    const existing = existingMap.get(slug);
+
     const steamAppId =
-      overrideAppId ||
       (typeof raw.steamAppId === 'number' && Number.isFinite(raw.steamAppId)
         ? raw.steamAppId
-        : null);
+        : undefined) ||
+      extractSteamAppIdFromUrl(storeUrl) ||
+      existing?.steamAppId ||
+      null;
 
-    const existing = existingMap.get(slug);
     const tier: RadarTier =
       raw.tier === 'indie' ||
-      KNOWN_INDIE_SLUGS.has(slug) ||
       /\bindie\b/i.test(genre) ||
       (!raw.tier && existing?.tier === 'indie')
         ? 'indie'
@@ -270,20 +245,22 @@ export async function upsertSyncedRadarGames(
     const coverageStatus: RadarCoverageStatus =
       raw.coverageStatus === 'covering' ? 'covering' : 'open';
 
-    const shouldRefreshArt =
-      FORCE_ART_REFRESH_SLUGS.has(slug) || !existing?.heroUrl || !existing?.logoUrl;
+    const customHero = raw.heroUrl?.trim() || undefined;
+    const appIdChanged = Boolean(steamAppId && steamAppId !== existing?.steamAppId);
+    const needsArt = Boolean(customHero) || !existing?.heroUrl || appIdChanged;
 
-    let heroUrl = raw.heroUrl ? String(raw.heroUrl).trim() : existing?.heroUrl || null;
+    let heroUrl = existing?.heroUrl || null;
     let logoUrl = existing?.logoUrl || null;
     let iconUrl = existing?.iconUrl || null;
 
-    if (shouldRefreshArt) {
-      const art = await fetchSteamGridDBArtwork(title, slug, steamAppId || undefined);
-      const steamFallback = steamAppId
-        ? `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${steamAppId}/header.jpg`
-        : null;
-      heroUrl = art.heroUrl || raw.heroUrl?.trim() || steamFallback || heroUrl;
-      logoUrl = art.logoUrl || logoUrl;
+    if (needsArt) {
+      const art = await resolveRadarArtwork({
+        title,
+        steamAppId: steamAppId || undefined,
+        customHeroUrl: customHero
+      });
+      heroUrl = art.heroUrl || heroUrl;
+      logoUrl = art.heroUrl ? art.logoUrl || null : logoUrl;
       iconUrl = art.iconUrl || iconUrl;
     }
 
@@ -311,7 +288,7 @@ export async function upsertSyncedRadarGames(
         store_url = COALESCE(EXCLUDED.store_url, radar_games.store_url),
         steam_app_id = COALESCE(EXCLUDED.steam_app_id, radar_games.steam_app_id),
         hero_url = COALESCE(EXCLUDED.hero_url, radar_games.hero_url),
-        logo_url = COALESCE(EXCLUDED.logo_url, radar_games.logo_url),
+        logo_url = EXCLUDED.logo_url,
         icon_url = COALESCE(EXCLUDED.icon_url, radar_games.icon_url),
         tier = EXCLUDED.tier,
         coverage_status = EXCLUDED.coverage_status,
@@ -475,19 +452,21 @@ export async function nominateRadarGame(input: {
     return { slug, alreadyExists: true };
   }
 
-  const art = await fetchSteamGridDBArtwork(cleanTitle, slug);
+  const storeUrl = (input.storeUrl || '').trim().slice(0, 300) || undefined;
+  const steamAppId = extractSteamAppIdFromUrl(storeUrl);
+  const art = await resolveRadarArtwork({ title: cleanTitle, steamAppId });
   const platforms = normalizePlatforms(input.platforms);
 
   await pool.query(
     `
     INSERT INTO radar_games (
       slug, title, release_date, release_month, platforms, genre, multiplayer,
-      synopsis, store_url, hero_url, logo_url, icon_url,
+      synopsis, store_url, steam_app_id, hero_url, logo_url, icon_url,
       tier, coverage_status, status, vote_count
     )
     VALUES (
       $1, $2, 'TBA 2027', 'TBA 2027', $3, 'Reader Nomination', '',
-      $4, $5, $6, $7, $8,
+      $4, $5, $6, $7, $8, $9,
       'indie', 'open', 'staged', 1
     )
     `,
@@ -496,7 +475,8 @@ export async function nominateRadarGame(input: {
       cleanTitle,
       platforms,
       (input.note || '').trim().slice(0, 400),
-      (input.storeUrl || '').trim().slice(0, 300) || null,
+      storeUrl || null,
+      steamAppId || null,
       art.heroUrl || null,
       art.logoUrl || null,
       art.iconUrl || null
