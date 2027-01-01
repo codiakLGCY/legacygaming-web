@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { ensureSchema, getPool } from '@/lib/db';
 import { isStudioAuthenticated } from '@/lib/studioAuth';
+import { listStudioArticles } from '@/lib/articles';
 import { StudioClient } from '@/components/StudioClient';
 import type { RadarGame } from '@/lib/radar';
 
@@ -50,7 +51,15 @@ async function getAllStudioRadarGames(): Promise<RadarGame[]> {
 
 export default async function StudioPage() {
   const authenticated = await isStudioAuthenticated();
-  const games = authenticated ? await getAllStudioRadarGames() : [];
+  const [games, articles] = authenticated
+    ? await Promise.all([getAllStudioRadarGames(), listStudioArticles()])
+    : [[], []];
 
-  return <StudioClient initialAuthenticated={authenticated} initialGames={games} />;
+  return (
+    <StudioClient
+      initialAuthenticated={authenticated}
+      initialGames={games}
+      initialArticles={articles}
+    />
+  );
 }
