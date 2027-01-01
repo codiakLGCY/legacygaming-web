@@ -19,12 +19,18 @@ interface SGDBSearchResponse {
   data?: SGDBGame[];
 }
 
+interface SGDBSingleGameResponse {
+  success: boolean;
+  data?: SGDBGame;
+}
+
 interface SGDBAssetResponse {
   success: boolean;
   data?: { url?: string; thumb?: string; mime?: string }[];
 }
 
-const PENALIZED_WORDS = /\b(underground|multiplayer|mod|remixed|demo|playtest|soundtrack|ost|dlc|expansion)\b/i;
+const PENALIZED_WORDS =
+  /\b(underground|multiplayer|mod|remixed|demo|playtest|soundtrack|ost|dlc|expansion)\b/i;
 
 function getSgdbKey(): string | null {
   const key = process.env.STEAMGRIDDB_API_KEY?.trim();
@@ -76,7 +82,6 @@ function pickBestGameMatch(query: string, candidates: SGDBGame[]): SGDBGame | un
       score -= 80;
     }
 
-    // Prefer shorter, cleaner official titles over bloated spin-off names
     score -= Math.abs(normName.length - normQuery.length) * 0.4;
 
     if (score > bestScore) {
@@ -102,7 +107,6 @@ export async function fetchSteamGridDBArtwork(
 ): Promise<GameArtwork> {
   const override = slug ? GAME_OVERRIDES[slug] : undefined;
 
-  // If all three assets are manually pinned, skip API calls
   if (override?.heroUrl && override?.logoUrl && override?.iconUrl) {
     return {
       heroUrl: override.heroUrl,
@@ -119,13 +123,25 @@ export async function fetchSteamGridDBArtwork(
     };
   }
 
-  const searchQuery = (override?.searchName || gameTitle).trim();
-  const searchRes = await sgdbFetch<SGDBSearchResponse>(
-    `/search/autocomplete/${encodeURIComponent(searchQuery)}`
-  );
-  const match = pickBestGameMatch(searchQuery, searchRes?.data || []);
+  let matchId: number | undefined;
 
-  if (!match?.id) {
+  // 1. Exact Steam App ID lookup when pinned in overrides
+  if (override?.steamAppId) {
+    const bySteam = await sgdbFetch<SGDBSingleGameResponse>(`/games/steam/${override.steamAppId}`);
+    matchId = bySteam?.data?.id;
+  }
+
+  // 2. Fallback to smart autocomplete scoring
+  if (!matchId) {
+    const searchQuery = (override?.searchName || gameTitle).trim();
+    const searchRes = await sgdbFetch<SGDBSearchResponse>(
+      `/search/autocomplete/${encodeURIComponent(searchQuery)}`
+    );
+    const match = pickBestGameMatch(searchQuery, searchRes?.data || []);
+    matchId = match?.id;
+  }
+
+  if (!matchId) {
     return {
       heroUrl: override?.heroUrl,
       logoUrl: override?.logoUrl,
@@ -134,9 +150,9 @@ export async function fetchSteamGridDBArtwork(
   }
 
   const [iconsRes, logosRes, heroesRes] = await Promise.all([
-    override?.iconUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/icons/game/${match.id}?limit=3`),
-    override?.logoUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/logos/game/${match.id}?limit=2`),
-    override?.heroUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/heroes/game/${match.id}?limit=2`)
+    override?.iconUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/icons/game/${matchId}?limit=3`),
+    override?.logoUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/logos/game/${matchId}?limit=2`),
+    override?.heroUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/heroes/game/${matchId}?limit=2`)
   ]);
 
   return {
