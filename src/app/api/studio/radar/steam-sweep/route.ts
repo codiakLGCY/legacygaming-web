@@ -21,6 +21,46 @@ interface SteamAppDetails {
   release_date?: { coming_soon?: boolean; date?: string };
 }
 
+// Filter out viral meme/joke games, dating sims, NSFW, and idle/clicker filler
+const BLOCKED_KEYWORDS =
+  /\b(hentai|waifu|nsfw|eroge|dating sim|sex|porn|nude|femboy|furry|meme|clicker|idle|wallpaper|soundtrack|ost|playtest|demo|netanyahu|trump|biden|putin)\b/i;
+
+const CORE_GENRES = new Set([
+  'action',
+  'adventure',
+  'rpg',
+  'strategy',
+  'simulation',
+  'racing',
+  'sports',
+  'massively multiplayer'
+]);
+
+function isAuthorizedAutomation(request: Request): boolean {
+  const expectedSecret = process.env.RADAR_SYNC_SECRET?.trim();
+  if (!expectedSecret) return false;
+  const authHeader = request.headers.get('authorization') || '';
+  const token = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : (request.headers.get('x-sync-secret') || '').trim();
+  return Boolean(token && token === expectedSecret);
+}
+
+function passesQualityFilter(data: SteamAppDetails, title: string): boolean {
+  const hay = `${title} ${data.short_description || ''}`;
+  if (BLOCKED_KEYWORDS.test(hay)) return false;
+
+  const genres = (data.genres || [])
+    .map((g) => String(g.description || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  // Skip games that are ONLY "Casual" (or "Casual" + "Indie") with no core genre
+  const hasCoreGenre = genres.some((g) => CORE_GENRES.has(g));
+  if (!hasCoreGenre) return false;
+
+  return true;
+}
+
 function parseSteamDate(raw?: string): { releaseDate: string; releaseMonth: string } {
   const clean = String(raw || '').trim();
   if (!clean || /to be announced|coming soon|tba/i.test(clean)) {
@@ -52,7 +92,6 @@ async function fetchPopularUpcomingCandidates(): Promise<{ id: number; name: str
   const results: { id: number; name: string }[] = [];
   const seen = new Set<number>();
 
-  // Primary: Valve's wishlist-ranked Popular Upcoming full games (category1=998)
   try {
     const res = await fetch(
       'https://store.steampowered.com/search/results/?query&filter=popularcomingsoon&category1=998&json=1',
@@ -75,7 +114,6 @@ async function fetchPopularUpcomingCandidates(): Promise<{ id: number; name: str
 
   if (results.length > 0) return results;
 
-  // Fallback: Featured Categories coming_soon
   const fallbackRes = await fetch(
     'https://store.steampowered.com/api/featuredcategories?cc=us&l=english',
     { cache: 'no-store' }
@@ -92,8 +130,9 @@ async function fetchPopularUpcomingCandidates(): Promise<{ id: number; name: str
   return results;
 }
 
-export async function POST() {
-  if (!(await isStudioAuthenticated())) {
+export async function POST(request: Request) {
+  const authed = (await isStudioAuthenticated()) || isAuthorizedAutomation(request);
+  if (!authed) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -125,7 +164,7 @@ export async function POST() {
       const slug = slugify(item.name);
       if (!slug || existingSlugs.has(slug) || existingAppIds.has(item.id)) continue;
       candidates.push(item);
-      if (candidates.length >= 10) break;
+      if (candidates.length >= 15) break;
     }
 
     let added = 0;
@@ -153,7 +192,7 @@ export async function POST() {
 
         const title = (data.name || item.name).trim();
         const slug = slugify(title);
-        if (!slug || existingSlugs.has(slug)) {
+        if (!slug || existingSlugs.has(slug) || !passesQualityFilter(data, title)) {
           skipped++;
           continue;
         }
