@@ -214,7 +214,6 @@ function isBoilerplateBlock(block: string): boolean {
   if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
   if (/^#/.test(trimmed)) return true;
   if (BOILERPLATE_PATTERNS.some((re) => re.test(trimmed))) return true;
-  // Skip blocks that are purely timestamp lines (handled separately as Video Chapters)
   const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const timestampLines = lines.filter((l) => /^\d{1,2}:\d{2}/.test(l));
   if (lines.length > 0 && timestampLines.length / lines.length >= 0.5) return true;
@@ -375,6 +374,7 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     .filter(isGameHubPlaylist)
     .map((pl) => {
       const cleanTitle = cleanGameTitleFromPlaylist(pl.snippet.title);
+      const plTime = new Date(pl.snippet.publishedAt).getTime();
       return {
         slug: slugify(cleanTitle),
         title: cleanTitle,
@@ -385,9 +385,10 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
           pl.snippet.description?.trim() ||
           `All Legacy Gaming reviews, guides, and deep-dive videos for ${cleanTitle}.`,
         accentColor: '#0088CE',
-        coverImage: pickThumbnail(pl.snippet.thumbnails),
+        coverImage: '', // Populated from SteamGridDB only (never a noisy YouTube thumbnail)
         playlistId: pl.id,
-        videoCount: pl.contentDetails.itemCount
+        videoCount: pl.contentDetails.itemCount,
+        lastCoveredAt: Number.isNaN(plTime) ? 0 : plTime
       };
     });
 
@@ -398,13 +399,13 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     return true;
   });
 
-  // Enrich Game Hubs with official SteamGridDB icons, transparent logos, and textless hero banners
+  // Enrich Game Hubs with official SteamGridDB art (with smart overrides)
   const enrichedGames = await Promise.all(
     dedupedGames.map(async (game) => {
-      const art = await fetchSteamGridDBArtwork(game.title);
+      const art = await fetchSteamGridDBArtwork(game.title, game.slug);
       return {
         ...game,
-        coverImage: art.heroUrl || game.coverImage,
+        coverImage: art.heroUrl || '',
         iconUrl: art.iconUrl,
         logoUrl: art.logoUrl
       };
@@ -423,6 +424,9 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
   const allIds = Array.from(new Set([...uploadVideoIds, ...Array.from(reviewVideoIds)]));
   const videoMap = await fetchVideosByIds(allIds);
 
+  // Track the most recent video publish timestamp per Game Hub
+  const latestByGameSlug = new Map<string, number>();
+
   const articles: Article[] = [];
   for (const id of allIds) {
     const video = videoMap.get(id);
@@ -436,8 +440,25 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
 
     const category = classifyVideo(video.snippet.title, reviewVideoIds.has(id));
     const matchedHub = matchGameHub(video.snippet.title, enrichedGames);
+
+    if (matchedHub) {
+      const pubMs = new Date(video.snippet.publishedAt).getTime();
+      if (!Number.isNaN(pubMs)) {
+        const prev = latestByGameSlug.get(matchedHub.slug) || 0;
+        if (pubMs > prev) latestByGameSlug.set(matchedHub.slug, pubMs);
+      }
+    }
+
     articles.push(toArticle(video, category, matchedHub));
   }
+
+  // Update each Game Hub's lastCoveredAt with its newest video timestamp and sort newest first
+  const finalGames = enrichedGames
+    .map((g) => ({
+      ...g,
+      lastCoveredAt: Math.max(g.lastCoveredAt || 0, latestByGameSlug.get(g.slug) || 0)
+    }))
+    .sort((a, b) => (b.lastCoveredAt || 0) - (a.lastCoveredAt || 0));
 
   articles.sort((a, b) => {
     const va = videoMap.get(a.youtubeId || '');
@@ -447,7 +468,7 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     return tb - ta;
   });
 
-  return { games: enrichedGames, articles };
+  return { games: finalGames, articles };
 }
 
 export async function fetchYouTubePlaylistArticles(hub: GameHub): Promise<Article[]> {
