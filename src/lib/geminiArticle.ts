@@ -17,7 +17,7 @@ export interface GeminiDraftOutput {
   tags: string[];
 }
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 function cleanJsonString(raw: string): string {
   return raw
