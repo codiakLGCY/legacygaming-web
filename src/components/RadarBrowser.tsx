@@ -13,24 +13,40 @@ import {
   Search,
   ArrowRight,
   Gamepad2,
-  Download
+  Download,
+  LayoutGrid,
+  List
 } from 'lucide-react';
 import type { RadarGame } from '@/lib/radar';
 
 type FocusFilter = 'all' | 'major' | 'indie' | 'covering' | 'open';
 type SortMode = 'date' | 'votes';
+type ViewMode = 'compact' | 'cards';
 
 const PLATFORM_OPTIONS = ['ALL', 'PC', 'PS5', 'Xbox Series X|S', 'Switch 2', 'Mobile'];
 
-function formatReleaseDate(raw: string): string {
+const MONTH_ORDER = [
+  'Jan 2027',
+  'Feb 2027',
+  'Mar 2027',
+  'Apr 2027',
+  'May 2027',
+  'Jun 2027',
+  'Q1 2027',
+  'Q2 2027',
+  'Q3 2027',
+  'Q4 2027',
+  'TBA 2027'
+];
+
+function formatReleaseDate(raw: string, short = false): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     const d = new Date(`${raw}T00:00:00`);
     if (!Number.isNaN(d.getTime())) {
-      return d.toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric'
-      });
+      return d.toLocaleDateString('en-US', short
+        ? { month: 'short', day: 'numeric' }
+        : { month: 'short', day: 'numeric', year: 'numeric' }
+      );
     }
   }
   return raw || 'TBA 2027';
@@ -44,7 +60,7 @@ function getCountdownLabel(raw: string): string | null {
   today.setHours(0, 0, 0, 0);
   const diff = Math.round((target.getTime() - today.getTime()) / 86400000);
   if (diff > 0) return `In ${diff}d`;
-  if (diff === 0) return 'Releases Today';
+  if (diff === 0) return 'Today';
   return 'Released';
 }
 
@@ -63,6 +79,11 @@ function platformPillStyle(platform: string): string {
     return 'border-teal-500/35 bg-teal-500/15 text-teal-300';
   }
   return 'border-white/15 bg-white/5 text-lg-silver';
+}
+
+function shortPlatformLabel(platform: string): string {
+  if (platform === 'Xbox Series X|S') return 'Xbox';
+  return platform;
 }
 
 function buildGoogleCalendarUrl(game: RadarGame): string | null {
@@ -123,6 +144,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
   const [focusFilter, setFocusFilter] = useState<FocusFilter>('all');
   const [platformFilter, setPlatformFilter] = useState<string>('ALL');
   const [sortMode, setSortMode] = useState<SortMode>('date');
+  const [viewMode, setViewMode] = useState<ViewMode>('compact');
   const [searchText, setSearchText] = useState('');
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const [votingSlugs, setVotingSlugs] = useState<Record<string, boolean>>({});
@@ -153,15 +175,19 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
   }, []);
 
   const availableMonths = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
+    const set = new Set<string>();
     for (const g of games) {
-      if (g.releaseMonth && !seen.has(g.releaseMonth)) {
-        seen.add(g.releaseMonth);
-        list.push(g.releaseMonth);
-      }
+      if (g.releaseMonth) set.add(g.releaseMonth);
     }
-    return ['ALL', ...list];
+    const sorted = Array.from(set).sort((a, b) => {
+      const ia = MONTH_ORDER.indexOf(a);
+      const ib = MONTH_ORDER.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    });
+    return ['ALL', ...sorted];
   }, [games]);
 
   const filteredGames = useMemo(() => {
@@ -194,6 +220,9 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
       if (aFirm && !bFirm) return -1;
       if (!aFirm && bFirm) return 1;
       if (aFirm && bFirm) return a.releaseDate.localeCompare(b.releaseDate);
+      const ma = MONTH_ORDER.indexOf(a.releaseMonth);
+      const mb = MONTH_ORDER.indexOf(b.releaseMonth);
+      if (ma !== mb) return (ma === -1 ? 99 : ma) - (mb === -1 ? 99 : mb);
       return b.voteCount - a.voteCount;
     });
   }, [games, selectedMonth, focusFilter, platformFilter, sortMode, searchText]);
@@ -209,7 +238,13 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
       bucket.push(g);
       map.set(key, bucket);
     }
-    return Array.from(map.entries()).map(([month, items]) => ({ month, items }));
+    return Array.from(map.entries())
+      .sort(([a], [b]) => {
+        const ia = MONTH_ORDER.indexOf(a);
+        const ib = MONTH_ORDER.indexOf(b);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      })
+      .map(([month, items]) => ({ month, items }));
   }, [filteredGames, sortMode]);
 
   async function handleToggleVote(e: React.MouseEvent, slug: string) {
@@ -217,7 +252,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
     if (votingSlugs[slug]) return;
 
     setVotingSlugs((prev) => ({ ...prev, [slug]: true }));
-    // Optimistic update
     setGames((prev) =>
       prev.map((g) => {
         if (g.slug !== slug) return g;
@@ -251,7 +285,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
         );
       }
     } catch {
-      // Revert on network failure
       setGames((prev) =>
         prev.map((g) => {
           if (g.slug !== slug) return g;
@@ -316,8 +349,8 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
   return (
     <div>
       {/* Month-by-Month Quick Jump Strip */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
           {availableMonths.map((month) => {
             const active = selectedMonth === month;
             return (
@@ -325,13 +358,13 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 key={month}
                 type="button"
                 onClick={() => setSelectedMonth(month)}
-                className={`shrink-0 rounded-lg px-3.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                className={`shrink-0 rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
                   active
                     ? 'bg-lg-blue text-lg-white shadow-[0_0_16px_rgba(0,136,206,0.35)]'
                     : 'border border-lg-border bg-lg-surface text-lg-silver hover:border-lg-bright hover:text-lg-white'
                 }`}
               >
-                {month === 'ALL' ? 'All Months' : month}
+                {month === 'ALL' ? 'All Windows' : month}
               </button>
             );
           })}
@@ -350,8 +383,8 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
         </button>
       </div>
 
-      {/* Filter & Search Toolbar */}
-      <div className="mb-8 space-y-3 rounded-2xl border border-lg-border bg-lg-surface/80 p-4">
+      {/* Filter, View Mode & Search Toolbar */}
+      <div className="mb-7 space-y-3 rounded-2xl border border-lg-border bg-lg-surface/80 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Focus Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -370,7 +403,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                   key={tab.id}
                   type="button"
                   onClick={() => setFocusFilter(tab.id)}
-                  className={`rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                  className={`rounded-lg px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
                     active
                       ? 'bg-lg-ocean text-lg-white ring-1 ring-lg-sky/60'
                       : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:border-lg-bright/60 hover:text-lg-white'
@@ -382,31 +415,64 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
             })}
           </div>
 
-          {/* Sort Toggle */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSortMode('date')}
-              className={`rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
-                sortMode === 'date'
-                  ? 'bg-lg-blue text-lg-white'
-                  : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
-              }`}
-            >
-              Release Date
-            </button>
-            <button
-              type="button"
-              onClick={() => setSortMode('votes')}
-              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
-                sortMode === 'votes'
-                  ? 'bg-lg-blue text-lg-white'
-                  : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
-              }`}
-            >
-              <Flame className="h-3.5 w-3.5" />
-              Most Requested
-            </button>
+          {/* Sort + Condensed/Card View Toggle */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setSortMode('date')}
+                className={`rounded-lg px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                  sortMode === 'date'
+                    ? 'bg-lg-blue text-lg-white'
+                    : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
+                }`}
+              >
+                Date
+              </button>
+              <button
+                type="button"
+                onClick={() => setSortMode('votes')}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                  sortMode === 'votes'
+                    ? 'bg-lg-blue text-lg-white'
+                    : 'border border-lg-border bg-lg-charcoal/50 text-lg-muted hover:text-lg-white'
+                }`}
+              >
+                <Flame className="h-3.5 w-3.5" />
+                Most Requested
+              </button>
+            </div>
+
+            <div className="h-5 w-px bg-lg-border" />
+
+            <div className="inline-flex rounded-lg border border-lg-border bg-lg-black/60 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('compact')}
+                title="Condensed schedule view"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider transition ${
+                  viewMode === 'compact'
+                    ? 'bg-lg-ocean text-lg-white'
+                    : 'text-lg-muted hover:text-lg-white'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                Compact
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                title="Visual cards view"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider transition ${
+                  viewMode === 'cards'
+                    ? 'bg-lg-ocean text-lg-white'
+                    : 'text-lg-muted hover:text-lg-white'
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Cards
+              </button>
+            </div>
           </div>
         </div>
 
@@ -426,7 +492,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                       : 'border border-lg-border bg-lg-black/40 text-lg-silver/80 hover:border-lg-bright hover:text-lg-white'
                   }`}
                 >
-                  {plat === 'ALL' ? 'All Platforms' : plat}
+                  {plat === 'ALL' ? 'All Platforms' : shortPlatformLabel(plat)}
                 </button>
               );
             })}
@@ -446,7 +512,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
         </div>
       </div>
 
-      {/* Grouped Release Cards */}
+      {/* Grouped Releases */}
       {filteredGames.length === 0 ? (
         <div className="rounded-2xl border border-lg-border bg-lg-surface p-12 text-center">
           <p className="text-sm text-lg-muted">No upcoming releases match your current filters.</p>
@@ -464,11 +530,11 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
           </button>
         </div>
       ) : (
-        <div className="space-y-10">
+        <div className="space-y-8">
           {groupedByMonth.map(({ month, items }) => (
             <section key={month}>
-              <div className="mb-5 flex items-center justify-between border-b border-lg-border pb-3">
-                <h2 className="font-display text-2xl font-black uppercase tracking-wide text-lg-white sm:text-3xl">
+              <div className="mb-3 flex items-center justify-between border-b border-lg-border pb-2">
+                <h2 className="font-display text-xl font-black uppercase tracking-wide text-lg-white sm:text-2xl">
                   {month}
                 </h2>
                 <span className="font-display text-xs font-bold uppercase tracking-widest text-lg-sky">
@@ -476,136 +542,230 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 </span>
               </div>
 
-              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {items.map((game) => {
-                  const countdown = getCountdownLabel(game.releaseDate);
-                  return (
-                    <article
-                      key={game.slug}
-                      onClick={() => setActiveSlug(game.slug)}
-                      className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-lg-border bg-lg-surface transition duration-200 hover:-translate-y-1 hover:border-lg-bright/80 hover:shadow-[0_12px_30px_rgba(0,136,206,0.18)]"
-                    >
-                      {/* Official Artwork Header */}
-                      <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
-                        {game.heroUrl ? (
-                          <img
-                            src={game.heroUrl}
-                            alt={game.title}
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                          />
-                        ) : (
-                          <img
-                            src="/logo.svg"
-                            alt=""
-                            aria-hidden="true"
-                            className="pointer-events-none absolute -right-6 top-1/2 h-40 w-40 -translate-y-1/2 opacity-[0.08]"
-                          />
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-lg-surface via-lg-black/45 to-lg-black/20" />
-
-                        {game.logoUrl && (
-                          <div className="absolute inset-0 flex items-center justify-center p-6">
+              {viewMode === 'compact' ? (
+                /* CONDENSED SCHEDULE VIEW */
+                <div className="overflow-hidden rounded-xl border border-lg-border bg-lg-surface/70 divide-y divide-white/5">
+                  {items.map((game) => {
+                    const countdown = getCountdownLabel(game.releaseDate);
+                    return (
+                      <div
+                        key={game.slug}
+                        onClick={() => setActiveSlug(game.slug)}
+                        className="group flex cursor-pointer flex-wrap items-center gap-3 px-3 py-2.5 transition hover:bg-lg-ocean/25 sm:flex-nowrap sm:px-4"
+                      >
+                        {/* Mini 16:9 Art Thumbnail */}
+                        <div className="relative h-12 w-20 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
+                          {game.heroUrl ? (
                             <img
-                              src={game.logoUrl}
+                              src={game.heroUrl}
                               alt={game.title}
-                              className="max-h-20 max-w-[78%] object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)] transition duration-300 group-hover:scale-105"
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                             />
-                          </div>
-                        )}
-
-                        {/* Release Date Badge */}
-                        <span className="absolute left-3 top-3 rounded-md border border-white/15 bg-lg-black/85 px-2.5 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-lg-white backdrop-blur">
-                          {formatReleaseDate(game.releaseDate)}
-                          {countdown ? ` · ${countdown}` : ''}
-                        </span>
-
-                        {/* Tier Pill */}
-                        {game.tier === 'indie' && (
-                          <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-md border border-amber-400/40 bg-amber-500/20 px-2 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider text-amber-300 backdrop-blur">
-                            <Sparkles className="h-3 w-3" />
-                            Rising Indie
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Card Body */}
-                      <div className="flex flex-1 flex-col p-5">
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                          {game.coverageStatus === 'covering' ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-lg-blue px-2 py-0.5 font-display text-[11px] font-black uppercase tracking-wider text-lg-white">
-                              <CheckCircle2 className="h-3 w-3" />
-                              Legacy Covering
-                            </span>
                           ) : (
-                            <span className="rounded border border-lg-border bg-lg-charcoal px-2 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-muted">
-                              On Our Radar
-                            </span>
-                          )}
-
-                          <span className="truncate text-[11px] text-lg-muted">{game.genre}</span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {game.iconUrl && (
                             <img
-                              src={game.iconUrl}
+                              src="/logo.svg"
                               alt=""
-                              className="h-6 w-6 shrink-0 rounded object-contain"
+                              className="h-full w-full object-contain p-2 opacity-20"
                             />
                           )}
-                          <h3 className="font-display text-2xl font-black uppercase leading-tight tracking-wide text-lg-white transition group-hover:text-lg-sky">
-                            {game.title}
-                          </h3>
                         </div>
 
-                        <p className="mt-2 line-clamp-2 text-sm text-lg-muted">{game.synopsis}</p>
+                        {/* Date Column */}
+                        <div className="w-24 shrink-0">
+                          <p className="font-display text-sm font-black uppercase leading-tight text-lg-white">
+                            {formatReleaseDate(game.releaseDate, true)}
+                          </p>
+                          <p className="text-[11px] text-lg-sky">
+                            {countdown || game.releaseMonth}
+                          </p>
+                        </div>
+
+                        {/* Title + Badges + Genre */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="truncate font-display text-base font-black uppercase tracking-wide text-lg-white transition group-hover:text-lg-sky sm:text-lg">
+                              {game.title}
+                            </h3>
+                            {game.coverageStatus === 'covering' && (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-lg-blue px-1.5 py-0.5 font-display text-[10px] font-black uppercase tracking-wider text-lg-white">
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                Covering
+                              </span>
+                            )}
+                            {game.tier === 'indie' && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                <Sparkles className="h-2.5 w-2.5" />
+                                Indie
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-xs text-lg-muted">
+                            {game.genre}
+                            {game.multiplayer ? ` · ${game.multiplayer}` : ''}
+                          </p>
+                        </div>
 
                         {/* Platform Pills */}
-                        <div className="mt-3 flex flex-wrap gap-1.5">
+                        <div className="hidden flex-wrap justify-end gap-1 lg:flex lg:w-44">
                           {game.platforms.map((plat) => (
                             <span
                               key={plat}
-                              className={`rounded border px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider ${platformPillStyle(
+                              className={`rounded border px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider ${platformPillStyle(
                                 plat
                               )}`}
                             >
-                              {plat}
+                              {shortPlatformLabel(plat)}
                             </span>
                           ))}
                         </div>
 
-                        {/* Interactive Footer */}
-                        <div className="mt-auto flex items-center justify-between gap-2 border-t border-white/5 pt-4">
+                        {/* Vote Button + Dossier Arrow */}
+                        <div className="ml-auto flex shrink-0 items-center gap-2.5">
                           <button
                             type="button"
                             onClick={(e) => handleToggleVote(e, game.slug)}
                             disabled={Boolean(votingSlugs[game.slug])}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider transition ${
                               game.hasVoted
-                                ? 'border-lg-sky bg-lg-blue text-lg-white shadow-[0_0_12px_rgba(0,136,206,0.35)]'
+                                ? 'border-lg-sky bg-lg-blue text-lg-white'
                                 : 'border-lg-border bg-lg-charcoal/80 text-lg-silver hover:border-lg-sky hover:text-lg-white'
                             }`}
                           >
                             <Flame
-                              className={`h-3.5 w-3.5 ${
+                              className={`h-3 w-3 ${
                                 game.hasVoted ? 'fill-lg-white text-lg-white' : 'text-amber-400'
                               }`}
                             />
-                            {game.coverageStatus === 'covering' ? 'Hype' : 'Cover This'}
-                            <span className="ml-0.5 rounded bg-black/30 px-1.5 py-0.5 text-[11px]">
+                            <span className="hidden sm:inline">
+                              {game.coverageStatus === 'covering' ? 'Hype' : 'Cover'}
+                            </span>
+                            <span className="rounded bg-black/30 px-1 text-[11px]">
                               {game.voteCount}
                             </span>
                           </button>
 
-                          <span className="inline-flex items-center gap-1 font-display text-xs font-bold uppercase tracking-wider text-lg-sky transition group-hover:translate-x-0.5">
-                            Dossier <ArrowRight className="h-3.5 w-3.5" />
-                          </span>
+                          <ArrowRight className="h-4 w-4 text-lg-muted transition group-hover:translate-x-0.5 group-hover:text-lg-sky" />
                         </div>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* TIGHTER 4-COLUMN CARDS VIEW */
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {items.map((game) => {
+                    const countdown = getCountdownLabel(game.releaseDate);
+                    return (
+                      <article
+                        key={game.slug}
+                        onClick={() => setActiveSlug(game.slug)}
+                        className="group flex cursor-pointer flex-col overflow-hidden rounded-xl border border-lg-border bg-lg-surface transition duration-200 hover:-translate-y-0.5 hover:border-lg-bright/80 hover:shadow-[0_10px_24px_rgba(0,136,206,0.16)]"
+                      >
+                        <div className="relative h-36 w-full overflow-hidden bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
+                          {game.heroUrl ? (
+                            <img
+                              src={game.heroUrl}
+                              alt={game.title}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <img
+                              src="/logo.svg"
+                              alt=""
+                              aria-hidden="true"
+                              className="pointer-events-none absolute -right-4 top-1/2 h-32 w-32 -translate-y-1/2 opacity-[0.08]"
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-lg-surface via-lg-black/40 to-lg-black/15" />
+
+                          {game.logoUrl && (
+                            <div className="absolute inset-0 flex items-center justify-center p-5">
+                              <img
+                                src={game.logoUrl}
+                                alt={game.title}
+                                className="max-h-16 max-w-[76%] object-contain drop-shadow-[0_4px_14px_rgba(0,0,0,0.9)] transition duration-300 group-hover:scale-105"
+                              />
+                            </div>
+                          )}
+
+                          <span className="absolute left-2.5 top-2.5 rounded border border-white/15 bg-lg-black/85 px-2 py-0.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-white backdrop-blur">
+                            {formatReleaseDate(game.releaseDate, true)}
+                            {countdown ? ` · ${countdown}` : ''}
+                          </span>
+
+                          {game.tier === 'indie' && (
+                            <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-0.5 rounded border border-amber-400/40 bg-amber-500/20 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-amber-300 backdrop-blur">
+                              <Sparkles className="h-2.5 w-2.5" />
+                              Indie
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-1 flex-col p-4">
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            {game.coverageStatus === 'covering' ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-lg-blue px-1.5 py-0.5 font-display text-[10px] font-black uppercase tracking-wider text-lg-white">
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                Legacy Covering
+                              </span>
+                            ) : (
+                              <span className="rounded border border-lg-border bg-lg-charcoal px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-lg-muted">
+                                On Our Radar
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="line-clamp-1 font-display text-lg font-black uppercase leading-tight tracking-wide text-lg-white transition group-hover:text-lg-sky">
+                            {game.title}
+                          </h3>
+                          <p className="mt-0.5 truncate text-[11px] text-lg-sky/90">{game.genre}</p>
+                          <p className="mt-1.5 line-clamp-2 text-xs text-lg-muted">{game.synopsis}</p>
+
+                          <div className="mt-2.5 flex flex-wrap gap-1">
+                            {game.platforms.map((plat) => (
+                              <span
+                                key={plat}
+                                className={`rounded border px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider ${platformPillStyle(
+                                  plat
+                                )}`}
+                              >
+                                {shortPlatformLabel(plat)}
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="mt-auto flex items-center justify-between gap-2 border-t border-white/5 pt-3">
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleVote(e, game.slug)}
+                              disabled={Boolean(votingSlugs[game.slug])}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-wider transition ${
+                                game.hasVoted
+                                  ? 'border-lg-sky bg-lg-blue text-lg-white'
+                                  : 'border-lg-border bg-lg-charcoal/80 text-lg-silver hover:border-lg-sky hover:text-lg-white'
+                              }`}
+                            >
+                              <Flame
+                                className={`h-3 w-3 ${
+                                  game.hasVoted ? 'fill-lg-white text-lg-white' : 'text-amber-400'
+                                }`}
+                              />
+                              {game.coverageStatus === 'covering' ? 'Hype' : 'Cover'}
+                              <span className="rounded bg-black/30 px-1 text-[10px]">
+                                {game.voteCount}
+                              </span>
+                            </button>
+
+                            <span className="inline-flex items-center gap-1 font-display text-[11px] font-bold uppercase tracking-wider text-lg-sky">
+                              Dossier <ArrowRight className="h-3 w-3" />
+                            </span>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           ))}
         </div>
@@ -621,7 +781,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
             onClick={(e) => e.stopPropagation()}
             className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-lg-blue/40 bg-lg-bg shadow-2xl"
           >
-            {/* Dossier Hero */}
             <div className="relative h-56 shrink-0 overflow-hidden bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
               {activeGame.heroUrl ? (
                 <img
@@ -681,9 +840,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
               </div>
             </div>
 
-            {/* Dossier Content */}
             <div className="flex flex-1 flex-col gap-6 p-6">
-              {/* Release & Metadata Grid */}
               <div className="grid grid-cols-2 gap-3 rounded-xl border border-lg-border bg-lg-surface p-4 text-sm">
                 <div>
                   <p className="font-display text-[11px] font-bold uppercase tracking-widest text-lg-muted">
@@ -728,7 +885,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 </div>
               </div>
 
-              {/* Synopsis */}
               <div>
                 <h3 className="font-display text-xs font-bold uppercase tracking-[0.2em] text-lg-sky">
                   What It Is
@@ -738,7 +894,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 </p>
               </div>
 
-              {/* Inline Trailer if available */}
               {activeGame.trailerYoutubeId && (
                 <div>
                   <h3 className="mb-2 font-display text-xs font-bold uppercase tracking-[0.2em] text-lg-sky">
@@ -756,7 +911,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 </div>
               )}
 
-              {/* Primary Actions */}
               <div className="space-y-3 border-t border-lg-border pt-5">
                 <div className="flex flex-wrap gap-2.5">
                   <button
@@ -788,7 +942,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                   )}
                 </div>
 
-                {/* Add to Calendar + Store Link */}
                 <div className="flex flex-wrap gap-2">
                   {buildGoogleCalendarUrl(activeGame) && (
                     <>
@@ -891,7 +1044,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                             : 'border-lg-border bg-lg-charcoal text-lg-muted hover:text-lg-white'
                         }`}
                       >
-                        {plat}
+                        {shortPlatformLabel(plat)}
                       </button>
                     );
                   })}
