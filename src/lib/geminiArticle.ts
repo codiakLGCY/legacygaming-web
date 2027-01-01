@@ -29,7 +29,6 @@ function parseGeminiJson(raw: string): Record<string, unknown> {
   try {
     return JSON.parse(stripped) as Record<string, unknown>;
   } catch {
-    // Escape raw newlines, tabs, or control characters that appear inside JSON string literals
     let fixed = '';
     let inString = false;
     let escaped = false;
@@ -143,7 +142,9 @@ Return STRICT JSON matching this exact shape:
     .join('\n');
 
   const endpoint =
-    '[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/)' +
+    'https://' +
+    'generativelanguage.googleapis.com' +
+    '/v1beta/models/' +
     GEMINI_MODEL +
     ':generateContent?key=' +
     encodeURIComponent(apiKey);
