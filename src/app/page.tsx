@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { ArrowRight, Gamepad2, Sparkles, Flame } from 'lucide-react';
+import { ArrowRight, Gamepad2, Sparkles, Flame, Play } from 'lucide-react';
 import { getLiveSiteData } from '@/lib/content';
 import { ArticleCard } from '@/components/ArticleCard';
 
@@ -7,12 +7,25 @@ export default async function HomePage() {
   const { games, articles } = await getLiveSiteData();
   const [featured, ...rest] = articles;
   const latestStack = rest.slice(0, 4);
-  const latestGrid = articles.slice(0, 9);
-  const guides = articles.filter((a) => a.category === 'guide').slice(0, 4);
+
+  // Deduplicate: start Latest Coverage grid after the Hero + Latest Drops
+  const seenHeroSlugs = new Set([
+    ...(featured ? [featured.slug] : []),
+    ...latestStack.map((a) => a.slug)
+  ]);
+  const remaining = articles.filter((a) => !seenHeroSlugs.has(a.slug));
+  const latestGrid = (remaining.length >= 6 ? remaining : rest).slice(0, 9);
+
+  const gridSlugs = new Set([...seenHeroSlugs, ...latestGrid.map((a) => a.slug)]);
+  const freshGuides = articles.filter((a) => a.category === 'guide' && !gridSlugs.has(a.slug));
+  const guides = (freshGuides.length >= 2
+    ? freshGuides
+    : articles.filter((a) => a.category === 'guide')
+  ).slice(0, 4);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      {/* Active Game Hubs Strip */}
+      {/* Active Game Hubs Strip (Official Icons, No Scrollbar) */}
       <section className="mb-8">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2 font-display text-xs font-bold uppercase tracking-[0.22em] text-lg-sky">
@@ -27,20 +40,26 @@ export default async function HomePage() {
           </Link>
         </div>
 
-        <div className="flex gap-3 overflow-x-auto pb-2">
-          {games.slice(0, 10).map((game) => (
+        <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+          {games.slice(0, 12).map((game) => (
             <Link
               key={game.slug}
               href={`/games/${game.slug}`}
-              className="group flex shrink-0 items-center gap-3 rounded-xl border border-lg-border bg-lg-surface p-2 pr-4 transition hover:border-lg-bright"
+              className="group flex shrink-0 items-center gap-2.5 rounded-xl border border-lg-border bg-lg-surface px-3 py-2 transition hover:border-lg-bright hover:bg-lg-card"
             >
-              <img
-                src={game.coverImage}
-                alt={game.title}
-                className="h-10 w-10 rounded-lg object-cover"
-              />
-              <div>
-                <p className="font-display text-base font-bold uppercase leading-none tracking-wide text-lg-white transition group-hover:text-lg-sky">
+              {game.iconUrl ? (
+                <img
+                  src={game.iconUrl}
+                  alt=""
+                  className="h-7 w-7 shrink-0 rounded-md object-contain"
+                />
+              ) : (
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-lg-ocean/80 font-display text-xs font-black uppercase text-lg-sky">
+                  {game.title.slice(0, 2)}
+                </div>
+              )}
+              <div className="pr-1">
+                <p className="font-display text-sm font-bold uppercase leading-none tracking-wide text-lg-white transition group-hover:text-lg-sky">
                   {game.title}
                 </p>
                 <p className="mt-0.5 text-[11px] text-lg-muted">{game.releaseWindow}</p>
@@ -50,40 +69,51 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Split Editorial Hero */}
+      {/* Clean Split Editorial Hero (Zero Text-on-Thumbnail Clash) */}
       {featured && (
         <section className="grid gap-6 lg:grid-cols-12">
           <Link
             href={`/articles/${featured.slug}`}
-            className="group relative flex min-h-[400px] flex-col justify-end overflow-hidden rounded-2xl border border-lg-blue/40 bg-lg-black lg:col-span-8"
+            className="group flex flex-col overflow-hidden rounded-2xl border border-lg-blue/40 bg-lg-surface transition hover:border-lg-bright lg:col-span-8"
           >
-            <img
-              src={featured.thumbnail}
-              alt={featured.title}
-              className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-lg-black via-lg-black/75 to-transparent" />
-            <div className="absolute bottom-0 left-0 h-1 w-full bg-gradient-to-r from-lg-blue via-lg-sky to-transparent" />
-
-            <div className="relative p-6 sm:p-8">
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <span className="rounded bg-lg-blue px-2.5 py-0.5 font-display text-xs font-black uppercase tracking-widest text-lg-white">
-                  Latest Spotlight
+            <div className="relative aspect-video w-full overflow-hidden bg-lg-black">
+              <img
+                src={featured.thumbnail}
+                alt={featured.title}
+                className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
+              />
+              {featured.youtubeId && !featured.isProducedShort && (
+                <span className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-md border border-white/15 bg-lg-black/85 px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider text-lg-white backdrop-blur">
+                  <Play className="h-3.5 w-3.5 fill-lg-sky text-lg-sky" />
+                  {featured.readTime}
                 </span>
-                {featured.gameTitle && (
-                  <span className="rounded border border-white/15 bg-lg-black/80 px-2.5 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-lg-sky">
-                    {featured.gameTitle}
+              )}
+            </div>
+
+            <div className="relative flex flex-1 flex-col justify-between p-5 sm:p-6">
+              <div className="absolute left-0 top-0 h-[3px] w-full bg-gradient-to-r from-lg-blue via-lg-sky to-transparent" />
+              <div>
+                <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-lg-blue px-2.5 py-0.5 font-display text-xs font-black uppercase tracking-widest text-lg-white">
+                    Latest Spotlight
                   </span>
-                )}
+                  {featured.gameTitle && (
+                    <span className="rounded border border-lg-border bg-lg-charcoal px-2.5 py-0.5 font-display text-xs font-bold uppercase tracking-wider text-lg-sky">
+                      {featured.gameTitle}
+                    </span>
+                  )}
+                  <span className="ml-auto text-xs text-lg-muted">{featured.publishedAt}</span>
+                </div>
+                <h1 className="font-display text-2xl font-black uppercase leading-[1.08] tracking-wide text-lg-white transition group-hover:text-lg-sky sm:text-4xl">
+                  {featured.title}
+                </h1>
+                <p className="mt-2.5 line-clamp-2 text-sm text-lg-silver/85 sm:text-base">
+                  {featured.excerpt}
+                </p>
               </div>
-              <h1 className="font-display text-3xl font-black uppercase leading-[1.05] tracking-wide text-lg-white transition group-hover:text-lg-sky sm:text-5xl">
-                {featured.title}
-              </h1>
-              <p className="mt-3 max-w-2xl text-sm text-lg-silver/90 sm:text-base">
-                {featured.excerpt}
-              </p>
+
               {featured.quickReview && (
-                <div className="mt-4 inline-flex items-center gap-2 rounded-lg border border-lg-sky/40 bg-lg-navy/85 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-lg-sky">
+                <div className="mt-4 inline-flex w-fit items-center gap-2 rounded-lg border border-lg-sky/40 bg-lg-navy/85 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-lg-sky">
                   <Sparkles className="h-3.5 w-3.5" />
                   Includes Quick Review Verdict
                 </div>
