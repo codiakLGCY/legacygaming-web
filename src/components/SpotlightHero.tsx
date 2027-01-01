@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Flame, Play, Pause, Sparkles, ArrowUpRight } from 'lucide-react';
 import type { Article } from '@/lib/content';
 
@@ -22,14 +22,6 @@ export function SpotlightHero({ items }: { items: Article[] }) {
 
   const isPaused = isHovered || isManuallyPaused;
 
-  useEffect(() => {
-    if (items.length <= 1 || isPaused) return;
-    const timer = setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % items.length);
-    }, ROTATE_MS);
-    return () => clearInterval(timer);
-  }, [items.length, isPaused]);
-
   if (!items.length) return null;
 
   const active = items[activeIndex] || items[0];
@@ -40,27 +32,38 @@ export function SpotlightHero({ items }: { items: Article[] }) {
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Main Active Spotlight Box */}
+      {/* Main Active Spotlight Card */}
       <Link
         href={`/articles/${active.slug}`}
-        className="group flex flex-col overflow-hidden rounded-2xl border border-lg-blue/50 bg-lg-surface shadow-[0_12px_36px_rgba(0,34,53,0.4)] transition hover:border-lg-bright lg:col-span-8"
+        className="group relative flex flex-col overflow-hidden rounded-2xl border border-lg-blue/50 bg-lg-surface shadow-[0_12px_36px_rgba(0,34,53,0.4)] transition hover:border-lg-bright lg:col-span-8"
       >
+        {/* Crossfading 16:9 Visual Stage */}
         <div className="relative aspect-video w-full overflow-hidden bg-lg-black">
-          <img
-            key={active.slug}
-            src={active.thumbnail}
-            alt={active.title}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]"
-          />
+          {items.map((item, idx) => (
+            <img
+              key={item.slug}
+              src={item.thumbnail}
+              alt={item.title}
+              className={`absolute inset-0 h-full w-full object-cover transition-all duration-500 ease-in-out group-hover:scale-[1.03] ${
+                idx === activeIndex ? 'z-10 opacity-100' : 'z-0 opacity-0 pointer-events-none'
+              }`}
+            />
+          ))}
+
           {active.youtubeId && !active.isProducedShort && (
-            <span className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-md border border-white/15 bg-lg-black/85 px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider text-lg-white backdrop-blur">
+            <span className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 rounded-md border border-white/15 bg-lg-black/85 px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider text-lg-white backdrop-blur">
               <Play className="h-3.5 w-3.5 fill-lg-sky text-lg-sky" />
               {active.readTime}
             </span>
           )}
         </div>
 
-        <div className="relative flex flex-1 flex-col justify-between p-5 sm:p-6">
+        {/* Card Copy */}
+        <div
+          key={active.slug}
+          style={{ animation: 'spotlightFade 350ms ease-out' }}
+          className="relative flex flex-1 flex-col justify-between p-5 sm:p-6"
+        >
           <div className="absolute left-0 top-0 h-[3px] w-full bg-gradient-to-r from-lg-blue via-lg-sky to-transparent" />
 
           <div>
@@ -110,6 +113,21 @@ export function SpotlightHero({ items }: { items: Article[] }) {
             </div>
           </div>
         </div>
+
+        {/* Subtle Bottom Countdown Progress Bar */}
+        {items.length > 1 && (
+          <div className="h-[3px] w-full bg-lg-charcoal/80">
+            <div
+              key={activeIndex}
+              onAnimationEnd={() => setActiveIndex((prev) => (prev + 1) % items.length)}
+              style={{
+                animation: `spotlightProgress ${ROTATE_MS}ms linear forwards`,
+                animationPlayState: isPaused ? 'paused' : 'running'
+              }}
+              className="h-full bg-gradient-to-r from-lg-blue via-lg-bright to-lg-sky"
+            />
+          </div>
+        )}
       </Link>
 
       {/* Synced Latest Drops Selector */}
@@ -163,7 +181,6 @@ export function SpotlightHero({ items }: { items: Article[] }) {
                     : 'border-transparent bg-lg-charcoal/40 hover:border-lg-border hover:bg-lg-charcoal/80'
                 }`}
               >
-                {/* Active Left Accent Bar */}
                 <span
                   className={`absolute bottom-0 left-0 top-0 w-1 transition-all ${
                     isActive ? 'bg-lg-sky' : 'bg-transparent group-hover:bg-lg-blue/50'
