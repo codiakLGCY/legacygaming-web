@@ -34,7 +34,7 @@ export default async function HomePage() {
       </section>
 
       {/* Auto-Rotating Spotlight Hero + Highlighted Latest Drops */}
-      <SpotlightHero items={spotlightItems} />
+      <SpotlightHero items={spotlightItems} games={games} />
 
       {/* Legacy Reviews */}
       {latestReviews.length > 0 && (
