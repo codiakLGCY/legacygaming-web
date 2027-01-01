@@ -15,6 +15,8 @@ export interface GameHub {
   summary: string;
   accentColor: string;
   coverImage: string;
+  iconUrl?: string;
+  logoUrl?: string;
   playlistId?: string;
   videoCount?: number;
 }
@@ -23,6 +25,12 @@ export interface QuickReview {
   verdict: string;
   playIf: string[];
   skipIf: string[];
+}
+
+export interface VideoChapter {
+  time: string;
+  seconds: number;
+  label: string;
 }
 
 export interface Article {
@@ -40,6 +48,7 @@ export interface Article {
   isProducedShort?: boolean;
   thumbnail: string;
   quickReview?: QuickReview;
+  chapters?: VideoChapter[];
   sections: {
     heading: string;
     body: string;
@@ -127,12 +136,7 @@ export function getArticleBySlug(slug: string): Article | undefined {
   return ARTICLES.find((a) => a.slug === slug);
 }
 
-// Live YouTube-backed loaders (gracefully fall back to sample data if YOUTUBE_API_KEY is unset)
-export async function getLiveSiteData(): Promise<{
-  games: GameHub[];
-  articles: Article[];
-  isLive: boolean;
-}> {
+export async function getLiveSiteData() {
   const live = await fetchYouTubeSiteData();
   if (live && live.articles.length > 0) {
     return {
@@ -168,7 +172,6 @@ export async function getLiveArticleBySlug(slug: string): Promise<Article | unde
   const found = articles.find((a) => a.slug === slug);
   if (found) return found;
 
-  // Support clicking any video from a Game Hub playlist even if it's older than the latest 50 uploads
   const videoIdMatch = slug.match(/--([a-zA-Z0-9_-]{11})$/);
   if (videoIdMatch) {
     const fetched = await fetchSingleYouTubeArticle(videoIdMatch[1], games);
