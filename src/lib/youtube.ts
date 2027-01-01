@@ -249,7 +249,7 @@ async function fetchPlaylistItems(playlistId: string, maxResults = 30): Promise<
   });
 }
 
-async function fetchVideosByIds(ids: string[]): Promise> {
+async function fetchVideosByIds(ids: string[]) {
   const map = new Map<string, YTVideo>();
   const unique = Array.from(new Set(ids)).filter(Boolean);
 
