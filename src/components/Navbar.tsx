@@ -5,9 +5,14 @@ import { usePathname } from 'next/navigation';
 import { useState, useMemo } from 'react';
 import { Search, Menu, X, Gamepad2, FileText } from 'lucide-react';
 import { siteConfig } from '@/lib/siteConfig';
-import { GAME_HUBS, ARTICLES } from '@/lib/content';
+import type { GameHub, Article } from '@/lib/content';
 
-export function Navbar() {
+interface NavbarProps {
+  games: GameHub[];
+  articles: Article[];
+}
+
+export function Navbar({ games, articles }: NavbarProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -17,23 +22,24 @@ export function Navbar() {
     const q = query.trim().toLowerCase();
     if (!q) return { games: [], articles: [] };
     return {
-      games: GAME_HUBS.filter(
-        (g) => g.title.toLowerCase().includes(q) || g.genre.toLowerCase().includes(q)
-      ).slice(0, 4),
-      articles: ARTICLES.filter(
-        (a) =>
-          a.title.toLowerCase().includes(q) ||
-          (a.gameTitle && a.gameTitle.toLowerCase().includes(q)) ||
-          (a.eventTag && a.eventTag.toLowerCase().includes(q))
-      ).slice(0, 5)
+      games: games
+        .filter((g) => g.title.toLowerCase().includes(q) || g.genre.toLowerCase().includes(q))
+        .slice(0, 5),
+      articles: articles
+        .filter(
+          (a) =>
+            a.title.toLowerCase().includes(q) ||
+            (a.gameTitle && a.gameTitle.toLowerCase().includes(q)) ||
+            (a.eventTag && a.eventTag.toLowerCase().includes(q))
+        )
+        .slice(0, 6)
     };
-  }, [query]);
+  }, [query, games, articles]);
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-lg-black/90 backdrop-blur-md">
       <div className="h-[3px] w-full bg-gradient-to-r from-lg-navy via-lg-blue to-lg-sky" />
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Official Full Legacy Gaming Logo */}
         <Link href="/" className="group flex items-center">
           <img
             src="/logo-full.svg"
@@ -42,7 +48,6 @@ export function Navbar() {
           />
         </Link>
 
-        {/* Primary 4-Pillar Nav */}
         <nav className="hidden md:flex items-center gap-1">
           {siteConfig.navLinks.map((link) => {
             const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
@@ -117,7 +122,7 @@ export function Navbar() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search a game (Fable, Aniimo) or topic..."
+                placeholder="Search any game, review, or guide..."
                 className="w-full bg-transparent text-sm text-white placeholder-lg-muted outline-none"
               />
               <button
@@ -132,7 +137,7 @@ export function Navbar() {
             <div className="max-h-96 overflow-y-auto p-3">
               {!query.trim() ? (
                 <p className="px-2 py-4 text-center text-xs text-lg-muted">
-                  Type a game title, review, guide, or event (e.g., Fable, Steam Sale).
+                  Search across {games.length} Game Hubs and {articles.length} videos &amp; articles.
                 </p>
               ) : results.games.length === 0 && results.articles.length === 0 ? (
                 <p className="px-2 py-4 text-center text-xs text-lg-muted">
@@ -159,7 +164,7 @@ export function Navbar() {
                           <span className="font-display text-base font-bold uppercase tracking-wide">
                             {game.title}
                           </span>
-                          <span className="ml-auto text-xs text-lg-muted">{game.genre}</span>
+                          <span className="ml-auto text-xs text-lg-muted">{game.releaseWindow}</span>
                         </Link>
                       ))}
                     </div>
