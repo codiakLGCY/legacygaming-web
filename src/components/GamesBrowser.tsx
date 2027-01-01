@@ -2,17 +2,19 @@
 
 import Link from 'next/link';
 import { useState, useMemo } from 'react';
-import { ArrowRight, Search, ArrowUpDown, Flame } from 'lucide-react';
+import { ArrowRight, Search, Flame } from 'lucide-react';
 import type { GameHub } from '@/lib/content';
+
+type SortOption = 'recent' | 'coverage' | 'alpha';
 
 export function GamesBrowser({ games }: { games: GameHub[] }) {
   const [filterText, setFilterText] = useState('');
   const [selectedLetter, setSelectedLetter] = useState<string>('ALL');
-  const [sortBy, setSortBy] = useState<'coverage' | 'alpha'>('coverage');
+  const [sortBy, setSortBy] = useState<SortOption>('recent');
 
   const topGames = useMemo(() => {
     return [...games]
-      .sort((a, b) => (b.videoCount || 0) - (a.videoCount || 0))
+      .sort((a, b) => (b.lastCoveredAt || 0) - (a.lastCoveredAt || 0))
       .slice(0, 10);
   }, [games]);
 
@@ -44,18 +46,19 @@ export function GamesBrowser({ games }: { games: GameHub[] }) {
 
     return [...list].sort((a, b) => {
       if (sortBy === 'alpha') return a.title.localeCompare(b.title);
-      return (b.videoCount || 0) - (a.videoCount || 0);
+      if (sortBy === 'coverage') return (b.videoCount || 0) - (a.videoCount || 0);
+      return (b.lastCoveredAt || 0) - (a.lastCoveredAt || 0);
     });
   }, [filterText, selectedLetter, sortBy, games]);
 
   return (
     <div>
-      {/* Quick-Jump Strip for Top Active Games (Mobile & Desktop) */}
+      {/* Quick-Jump Strip for Most Recently Covered Games */}
       {topGames.length > 0 && (
         <div className="mb-6">
           <div className="mb-2 flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.2em] text-lg-sky">
             <Flame className="h-3.5 w-3.5" />
-            Quick Jump — Most Active Hubs
+            Quick Jump — Recently Covered
           </div>
           <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
             {topGames.map((game) => (
@@ -84,7 +87,7 @@ export function GamesBrowser({ games }: { games: GameHub[] }) {
         </div>
       )}
 
-      {/* Search + Sort Bar */}
+      {/* Search + Sort Toggle Bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="relative w-full max-w-md">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-lg-sky" />
@@ -97,16 +100,31 @@ export function GamesBrowser({ games }: { games: GameHub[] }) {
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSortBy(sortBy === 'coverage' ? 'alpha' : 'coverage')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-lg-border bg-lg-surface px-3 py-2 font-display text-xs font-bold uppercase tracking-wider text-lg-silver transition hover:border-lg-bright hover:text-lg-white"
-          >
-            <ArrowUpDown className="h-3.5 w-3.5 text-lg-sky" />
-            Sort: {sortBy === 'coverage' ? 'Most Coverage' : 'A–Z'}
-          </button>
-          <span className="font-display text-xs font-bold uppercase tracking-widest text-lg-muted">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'recent', label: 'Most Recently Covered' },
+              { id: 'coverage', label: 'Most Coverage' },
+              { id: 'alpha', label: 'A–Z' }
+            ] as const
+          ).map((opt) => {
+            const active = sortBy === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSortBy(opt.id)}
+                className={`rounded-lg px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition ${
+                  active
+                    ? 'bg-lg-blue text-lg-white shadow-[0_0_14px_rgba(0,136,206,0.35)]'
+                    : 'border border-lg-border bg-lg-surface text-lg-silver/80 hover:border-lg-bright hover:text-lg-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+          <span className="ml-2 font-display text-xs font-bold uppercase tracking-widest text-lg-muted">
             {filteredGames.length} / {games.length}
           </span>
         </div>
@@ -123,7 +141,7 @@ export function GamesBrowser({ games }: { games: GameHub[] }) {
               onClick={() => setSelectedLetter(letter)}
               className={`shrink-0 rounded-md px-2.5 py-1 font-display text-xs font-bold uppercase tracking-wider transition ${
                 active
-                  ? 'bg-lg-blue text-lg-white shadow-[0_0_12px_rgba(0,136,206,0.35)]'
+                  ? 'bg-lg-ocean text-lg-white ring-1 ring-lg-sky/50'
                   : 'border border-lg-border bg-lg-surface text-lg-muted hover:border-lg-bright hover:text-lg-white'
               }`}
             >
@@ -146,12 +164,21 @@ export function GamesBrowser({ games }: { games: GameHub[] }) {
               href={`/games/${game.slug}`}
               className="group flex flex-col overflow-hidden rounded-2xl border border-lg-border bg-lg-surface transition duration-200 hover:-translate-y-1 hover:border-lg-bright/80 hover:shadow-[0_12px_30px_rgba(0,136,206,0.16)]"
             >
-              <div className="relative h-44 w-full overflow-hidden bg-lg-black">
-                <img
-                  src={game.coverImage}
-                  alt={game.title}
-                  className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                />
+              <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black">
+                {game.coverImage ? (
+                  <img
+                    src={game.coverImage}
+                    alt={game.title}
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                ) : (
+                  <img
+                    src="/logo.svg"
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-6 top-1/2 h-40 w-40 -translate-y-1/2 opacity-[0.08]"
+                  />
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-lg-surface via-lg-black/45 to-lg-black/20" />
 
                 {game.logoUrl && (
