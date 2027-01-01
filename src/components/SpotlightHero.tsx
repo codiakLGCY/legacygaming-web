@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Flame, Play, Pause, Sparkles, ArrowUpRight } from 'lucide-react';
-import type { Article } from '@/lib/content';
+import type { Article, GameHub } from '@/lib/content';
 
 const ROTATE_MS = 6000;
 
@@ -14,11 +14,26 @@ const categoryLabels: Record<Article['category'], string> = {
   news: 'News & Events'
 };
 
-export function SpotlightHero({ items }: { items: Article[] }) {
+interface SpotlightHeroProps {
+  items: Article[];
+  games: GameHub[];
+}
+
+export function SpotlightHero({ items, games }: SpotlightHeroProps) {
   const router = useRouter();
   const [activeIndex, setActiveIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [isManuallyPaused, setIsManuallyPaused] = useState(false);
+
+  const iconBySlug = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const g of games) {
+      if (g.slug && g.iconUrl) {
+        map.set(g.slug, g.iconUrl);
+      }
+    }
+    return map;
+  }, [games]);
 
   const isPaused = isHovered || isManuallyPaused;
 
@@ -45,7 +60,7 @@ export function SpotlightHero({ items }: { items: Article[] }) {
               src={item.thumbnail}
               alt={item.title}
               className={`absolute inset-0 h-full w-full object-cover transition-all duration-500 ease-in-out group-hover:scale-[1.03] ${
-                idx === activeIndex ? 'z-10 opacity-100' : 'z-0 opacity-0 pointer-events-none'
+                idx === activeIndex ? 'z-10 opacity-100' : 'pointer-events-none z-0 opacity-0'
               }`}
             />
           ))}
@@ -164,6 +179,8 @@ export function SpotlightHero({ items }: { items: Article[] }) {
         <div className="flex flex-1 flex-col gap-2">
           {items.map((item, idx) => {
             const isActive = idx === activeIndex;
+            const gameIcon = item.gameSlug ? iconBySlug.get(item.gameSlug) : undefined;
+
             return (
               <button
                 key={item.slug}
@@ -175,43 +192,70 @@ export function SpotlightHero({ items }: { items: Article[] }) {
                     setActiveIndex(idx);
                   }
                 }}
-                className={`group relative flex flex-col overflow-hidden rounded-xl border p-3 text-left transition-all ${
+                className={`group relative flex items-center gap-3 overflow-hidden rounded-xl border p-3 text-left transition-all ${
                   isActive
                     ? 'border-lg-bright/80 bg-lg-ocean/45 shadow-[0_0_20px_rgba(0,136,206,0.18)]'
                     : 'border-transparent bg-lg-charcoal/40 hover:border-lg-border hover:bg-lg-charcoal/80'
                 }`}
               >
+                {/* Active Left Accent Bar */}
                 <span
                   className={`absolute bottom-0 left-0 top-0 w-1 transition-all ${
                     isActive ? 'bg-lg-sky' : 'bg-transparent group-hover:bg-lg-blue/50'
                   }`}
                 />
 
-                <div className="flex items-center justify-between gap-2 pl-1.5">
-                  <div className="flex items-center gap-2 font-display text-[11px] font-bold uppercase tracking-wider">
-                    <span className={isActive ? 'text-lg-sky' : 'text-lg-bright'}>
-                      {categoryLabels[item.category]}
-                    </span>
-                    <span className="text-lg-muted">·</span>
-                    <span className="font-sans text-[11px] font-normal text-lg-muted">
-                      {item.publishedAt}
-                    </span>
-                  </div>
-
-                  {isActive && (
-                    <span className="rounded bg-lg-blue/80 px-1.5 py-0.5 font-display text-[10px] font-black uppercase tracking-wider text-lg-white">
-                      Showing
-                    </span>
+                {/* Square Game Icon or Full-White Legacy Logo */}
+                <div
+                  className={`ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border p-1 transition ${
+                    isActive
+                      ? 'border-lg-sky/40 bg-lg-black/70'
+                      : 'border-white/10 bg-lg-black/50 group-hover:border-lg-bright/40'
+                  }`}
+                >
+                  {gameIcon ? (
+                    <img
+                      src={gameIcon}
+                      alt={item.gameTitle || ''}
+                      className="h-full w-full rounded object-contain"
+                    />
+                  ) : (
+                    <img
+                      src="/logo.svg"
+                      alt="Legacy Gaming"
+                      className="h-6 w-6 object-contain opacity-90 brightness-0 invert"
+                    />
                   )}
                 </div>
 
-                <h3
-                  className={`mt-1 line-clamp-2 pl-1.5 font-display text-base font-bold uppercase leading-snug tracking-wide transition ${
-                    isActive ? 'text-lg-white' : 'text-lg-silver group-hover:text-lg-white'
-                  }`}
-                >
-                  {item.title}
-                </h3>
+                {/* Drop Copy */}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-wider">
+                      <span className={isActive ? 'text-lg-sky' : 'text-lg-bright'}>
+                        {categoryLabels[item.category]}
+                      </span>
+                      <span className="text-lg-muted">·</span>
+                      <span className="font-sans text-[11px] font-normal text-lg-muted">
+                        {item.publishedAt}
+                      </span>
+                    </div>
+
+                    {isActive && (
+                      <span className="shrink-0 rounded bg-lg-blue/80 px-1.5 py-0.5 font-display text-[10px] font-black uppercase tracking-wider text-lg-white">
+                        Showing
+                      </span>
+                    )}
+                  </div>
+
+                  <h3
+                    className={`mt-1 line-clamp-2 font-display text-base font-bold uppercase leading-snug tracking-wide transition ${
+                      isActive ? 'text-lg-white' : 'text-lg-silver group-hover:text-lg-white'
+                    }`}
+                  >
+                    {item.title}
+                  </h3>
+                </div>
               </button>
             );
           })}
