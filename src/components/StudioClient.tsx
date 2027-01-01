@@ -32,6 +32,19 @@ interface StudioClientProps {
 
 const PLATFORM_CHOICES = ['PC', 'PS5', 'Xbox Series X|S', 'Switch 2', 'Mobile'];
 
+function normalizeEditorPlatforms(raw: string[]): string[] {
+  const out = new Set<string>();
+  for (const item of raw) {
+    const p = item.toLowerCase();
+    if (p.includes('pc') || p.includes('steam')) out.add('PC');
+    else if (p.includes('ps5') || p.includes('playstation')) out.add('PS5');
+    else if (p.includes('xbox')) out.add('Xbox Series X|S');
+    else if (p.includes('switch')) out.add('Switch 2');
+    else if (p.includes('mobile') || p.includes('ios') || p.includes('android')) out.add('Mobile');
+  }
+  return out.size > 0 ? Array.from(out) : ['PC'];
+}
+
 export function StudioClient({
   initialAuthenticated,
   initialGames
@@ -93,7 +106,7 @@ export function StudioClient({
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!data.ok) {
-        setLoginError(data.error || 'Invalid passphrase.');
+        setLoginError(data.error || 'Incorrect password.');
       } else {
         setAuthenticated(true);
         setPassword('');
@@ -200,7 +213,7 @@ export function StudioClient({
     setEdReleaseDate(game.releaseDate);
     setEdGenre(game.genre);
     setEdMulti(game.multiplayer);
-    setEdPlatforms(game.platforms.length > 0 ? game.platforms : ['PC']);
+    setEdPlatforms(normalizeEditorPlatforms(game.platforms));
     setEdSynopsis(game.synopsis);
     setEdStoreUrl(game.storeUrl || '');
     setEdTrailerId(game.trailerYoutubeId || '');
@@ -220,7 +233,6 @@ export function StudioClient({
     if (!editingGame || savingEdit) return;
     setSavingEdit(true);
 
-    // Allow pasting either a full YouTube URL or an 11-char video ID
     let cleanTrailer = edTrailerId.trim();
     const ytMatch = cleanTrailer.match(/(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/);
     if (ytMatch) cleanTrailer = ytMatch[1];
@@ -315,7 +327,7 @@ export function StudioClient({
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="mb-1.5 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                Studio Passphrase
+                Password
               </label>
               <input
                 type="password"
@@ -323,7 +335,7 @@ export function StudioClient({
                 autoFocus
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter STUDIO_PASSWORD or sync secret"
+                placeholder="Enter password"
                 className="w-full rounded-xl border border-lg-border bg-lg-black/70 px-3.5 py-2.5 text-sm text-lg-white placeholder-lg-muted outline-none transition focus:border-lg-bright"
               />
             </div>
@@ -339,7 +351,7 @@ export function StudioClient({
               disabled={loggingIn}
               className="w-full rounded-xl bg-lg-blue py-2.5 font-display text-sm font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-bright disabled:opacity-50"
             >
-              {loggingIn ? 'Unlocking...' : 'Enter Studio'}
+              {loggingIn ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
         </div>
@@ -735,9 +747,9 @@ export function StudioClient({
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-lg flex-col overflow-y-auto border-l border-lg-blue/40 bg-lg-bg p-6 shadow-2xl"
+            className="h-full w-full max-w-lg overflow-y-auto border-l border-lg-blue/40 bg-lg-bg p-6 shadow-2xl"
           >
-            <div className="mb-5 flex items-center justify-between border-b border-lg-border pb-4">
+            <div className="mb-5 flex shrink-0 items-center justify-between border-b border-lg-border pb-4">
               <div>
                 <p className="font-display text-[11px] font-bold uppercase tracking-widest text-lg-sky">
                   Edit Radar Game
@@ -755,8 +767,8 @@ export function StudioClient({
               </button>
             </div>
 
-            {/* Live Artwork Preview */}
-            <div className="mb-5 overflow-hidden rounded-xl border border-lg-border bg-lg-black">
+            {/* Live Artwork Preview (Locked full height with shrink-0) */}
+            <div className="mb-5 shrink-0 overflow-hidden rounded-xl border border-lg-border bg-lg-black">
               <div className="relative h-36 w-full">
                 {edHeroUrl ? (
                   <img
@@ -765,8 +777,9 @@ export function StudioClient({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-xs text-lg-muted">
-                    No artwork URL set
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-xs text-lg-muted">
+                    <ImageIcon className="h-5 w-5 opacity-50" />
+                    <span>No artwork URL set</span>
                   </div>
                 )}
               </div>
@@ -782,9 +795,11 @@ export function StudioClient({
                       `Refreshed artwork for ${editingGame.title}.`
                     )
                   }
-                  className="inline-flex items-center gap-1 rounded-md border border-lg-sky/40 bg-lg-ocean/40 px-2 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-lg-sky transition hover:bg-lg-blue hover:text-lg-white"
+                  className="inline-flex items-center gap-1 rounded-md border border-lg-sky/40 bg-lg-ocean/40 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-wider text-lg-sky transition hover:bg-lg-blue hover:text-lg-white disabled:opacity-50"
                 >
-                  <RefreshCw className="h-3 w-3" />
+                  <RefreshCw
+                    className={`h-3 w-3 ${busySlugs[editingGame.slug] ? 'animate-spin' : ''}`}
+                  />
                   Re-Fetch Auto Art
                 </button>
               </div>
