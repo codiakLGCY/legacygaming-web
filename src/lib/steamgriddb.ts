@@ -90,6 +90,8 @@ function pickBestGameMatch(query: string, candidates: SGDBGame[]): SGDBGame | un
     }
   }
 
+  // Reject wildly unrelated fuzzy matches
+  if (bestScore < 10) return undefined;
   return best;
 }
 
@@ -103,9 +105,11 @@ function pickBestAsset(res: SGDBAssetResponse | null): string | undefined {
 
 export async function fetchSteamGridDBArtwork(
   gameTitle: string,
-  slug?: string
+  slug?: string,
+  steamAppId?: number
 ): Promise<GameArtwork> {
   const override = slug ? GAME_OVERRIDES[slug] : undefined;
+  const resolvedAppId = override?.steamAppId || steamAppId;
 
   if (override?.heroUrl && override?.logoUrl && override?.iconUrl) {
     return {
@@ -125,9 +129,9 @@ export async function fetchSteamGridDBArtwork(
 
   let matchId: number | undefined;
 
-  // 1. Exact Steam App ID lookup when pinned in overrides
-  if (override?.steamAppId) {
-    const bySteam = await sgdbFetch<SGDBSingleGameResponse>(`/games/steam/${override.steamAppId}`);
+  // 1. Exact Steam App ID lookup (from overrides or Coverage Hub Steam link)
+  if (resolvedAppId) {
+    const bySteam = await sgdbFetch<SGDBSingleGameResponse>(`/games/steam/${resolvedAppId}`);
     matchId = bySteam?.data?.id;
   }
 
@@ -150,9 +154,15 @@ export async function fetchSteamGridDBArtwork(
   }
 
   const [iconsRes, logosRes, heroesRes] = await Promise.all([
-    override?.iconUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/icons/game/${matchId}?limit=3`),
-    override?.logoUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/logos/game/${matchId}?limit=2`),
-    override?.heroUrl ? Promise.resolve(null) : sgdbFetch<SGDBAssetResponse>(`/heroes/game/${matchId}?limit=2`)
+    override?.iconUrl
+      ? Promise.resolve(null)
+      : sgdbFetch<SGDBAssetResponse>(`/icons/game/${matchId}?limit=3`),
+    override?.logoUrl
+      ? Promise.resolve(null)
+      : sgdbFetch<SGDBAssetResponse>(`/logos/game/${matchId}?limit=2`),
+    override?.heroUrl
+      ? Promise.resolve(null)
+      : sgdbFetch<SGDBAssetResponse>(`/heroes/game/${matchId}?limit=2`)
   ]);
 
   return {
