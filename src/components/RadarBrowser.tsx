@@ -113,6 +113,13 @@ function shortPlatformLabel(platform: string): string {
   return platform;
 }
 
+/** Avoid overlaying a separate logo on top of Steam header capsules (which already include title text). */
+function shouldShowLogoOverlay(game: RadarGame): boolean {
+  if (!game.logoUrl) return false;
+  if (game.heroUrl && /(header|capsule)/i.test(game.heroUrl)) return false;
+  return true;
+}
+
 function buildGoogleCalendarUrl(game: RadarGame): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(game.releaseDate)) return null;
   const start = game.releaseDate.replace(/-/g, '');
@@ -176,9 +183,9 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
   const [votingSlugs, setVotingSlugs] = useState<Record<string, boolean>>({});
 
-  // Calendar View State (starts on Jan 2027)
+  // Calendar View State
   const [calYear, setCalYear] = useState(2027);
-  const [calMonth, setCalMonth] = useState(0); // 0 = Jan
+  const [calMonth, setCalMonth] = useState(0);
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
 
   // Reader Nomination Modal State
@@ -294,6 +301,23 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
     return map;
   }, [filteredGames]);
 
+  // Dynamic list of months in the active calendar year that have dated releases
+  const activeYearMonthsWithReleases = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const [dateKey, list] of gamesByDate.entries()) {
+      const [yStr, mStr] = dateKey.split('-');
+      if (Number(yStr) === calYear) {
+        const mIdx = Number(mStr) - 1;
+        counts.set(mIdx, (counts.get(mIdx) || 0) + list.length);
+      }
+    }
+    const indices = Array.from(counts.keys()).sort((a, b) => a - b);
+    if (indices.length === 0) {
+      return [0, 1, 2, 3, 4, 5].map((idx) => ({ idx, count: 0 }));
+    }
+    return indices.map((idx) => ({ idx, count: counts.get(idx) || 0 }));
+  }, [gamesByDate, calYear]);
+
   const calendarDays = useMemo(() => {
     const firstDay = new Date(calYear, calMonth, 1).getDay();
     const totalDays = new Date(calYear, calMonth + 1, 0).getDate();
@@ -318,7 +342,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
       .sort();
   }, [gamesByDate, currentMonthPrefix]);
 
-  // Auto-select first release date of the viewed month when switching months
   useEffect(() => {
     if (viewMode !== 'calendar') return;
     if (selectedDateKey && selectedDateKey.startsWith(currentMonthPrefix)) return;
@@ -458,7 +481,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
 
   return (
     <div>
-      {/* Month-by-Month Quick Jump Strip (hidden in Calendar mode since Calendar has its own month nav) */}
+      {/* Month-by-Month Quick Jump Strip */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         {viewMode !== 'calendar' ? (
           <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
@@ -611,7 +634,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/5 pt-3">
-          {/* Platform Pills + Blue Highlight Legend */}
+          {/* Platform Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
             {PLATFORM_OPTIONS.map((plat) => {
               const active = platformFilter === plat;
@@ -630,11 +653,6 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 </button>
               );
             })}
-
-            <span className="ml-2 hidden items-center gap-1.5 rounded-md border border-lg-blue/35 bg-lg-ocean/30 px-2 py-0.5 text-[11px] text-lg-sky sm:inline-flex">
-              <span className="h-2 w-2 rounded-full bg-lg-sky" />
-              Blue = Legacy Covering
-            </span>
           </div>
 
           {/* Search Input */}
@@ -686,26 +704,34 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
               </button>
             </div>
 
-            {/* Quick Month Jumpers for 2027 */}
-            <div className="no-scrollbar mb-4 flex gap-1 overflow-x-auto pb-1">
-              {MONTH_NAMES.slice(0, 6).map((mName, idx) => {
-                const active = calYear === 2027 && calMonth === idx;
+            {/* Dynamic Month Jumpers (every month in active year with dated releases) */}
+            <div className="no-scrollbar mb-4 flex gap-1.5 overflow-x-auto pb-1">
+              {activeYearMonthsWithReleases.map(({ idx, count }) => {
+                const active = calMonth === idx;
                 return (
                   <button
-                    key={mName}
+                    key={idx}
                     type="button"
                     onClick={() => {
-                      setCalYear(2027);
                       setCalMonth(idx);
                       setSelectedDateKey(null);
                     }}
-                    className={`shrink-0 rounded-md px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-wider transition ${
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-wider transition ${
                       active
                         ? 'bg-lg-blue text-lg-white'
                         : 'border border-lg-border bg-lg-black/40 text-lg-muted hover:text-lg-white'
                     }`}
                   >
-                    {mName.slice(0, 3)}
+                    {MONTH_NAMES[idx].slice(0, 3)}
+                    {count > 0 && (
+                      <span
+                        className={`rounded px-1 text-[10px] ${
+                          active ? 'bg-black/25 text-lg-white' : 'bg-white/5 text-lg-sky'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -857,6 +883,12 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                             <h4 className="font-display text-lg font-black uppercase leading-tight tracking-wide text-lg-white group-hover:text-lg-sky">
                               {game.title}
                             </h4>
+                            {isCovering && (
+                              <span className="inline-flex items-center gap-1 rounded border border-lg-sky/40 bg-lg-blue/25 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-lg-sky">
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                Legacy Covering
+                              </span>
+                            )}
                             {game.tier === 'indie' && (
                               <span className="inline-flex items-center gap-0.5 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
                                 <Sparkles className="h-2.5 w-2.5" />
@@ -973,7 +1005,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
               </div>
 
               {viewMode === 'compact' ? (
-                /* CONDENSED SCHEDULE VIEW (Blue Tint for Legacy Covering) */
+                /* CONDENSED SCHEDULE VIEW (Blue Tint + Refined Legacy Covering Badge) */
                 <div className="divide-y divide-white/5 overflow-hidden rounded-xl border border-lg-border bg-lg-surface/70">
                   {items.map((game) => {
                     const countdown = getCountdownLabel(game.releaseDate);
@@ -1015,12 +1047,18 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                           </p>
                         </div>
 
-                        {/* Title + Indie Badge + Genre */}
+                        {/* Title + Badges + Genre */}
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <h3 className="truncate font-display text-base font-black uppercase tracking-wide text-lg-white transition group-hover:text-lg-sky sm:text-lg">
                               {game.title}
                             </h3>
+                            {isCovering && (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded border border-lg-sky/40 bg-lg-blue/25 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-lg-sky">
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                Legacy Covering
+                              </span>
+                            )}
                             {game.tier === 'indie' && (
                               <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-amber-300">
                                 <Sparkles className="h-2.5 w-2.5" />
@@ -1080,11 +1118,12 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                   })}
                 </div>
               ) : (
-                /* 4-COLUMN CARDS VIEW (Blue Tint for Legacy Covering) */
+                /* 4-COLUMN CARDS VIEW (Blue Tint + Refined Badge + No Double-Text Overlay) */
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {items.map((game) => {
                     const countdown = getCountdownLabel(game.releaseDate);
                     const isCovering = game.coverageStatus === 'covering';
+                    const showLogo = shouldShowLogoOverlay(game);
                     return (
                       <article
                         key={game.slug}
@@ -1110,9 +1149,9 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                               className="pointer-events-none absolute -right-4 top-1/2 h-32 w-32 -translate-y-1/2 opacity-[0.08]"
                             />
                           )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-lg-surface via-lg-black/40 to-lg-black/15" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-lg-surface via-lg-black/30 to-lg-black/15" />
 
-                          {game.logoUrl && (
+                          {showLogo && (
                             <div className="absolute inset-0 flex items-center justify-center p-5">
                               <img
                                 src={game.logoUrl}
@@ -1136,6 +1175,15 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                         </div>
 
                         <div className="flex flex-1 flex-col p-4">
+                          {isCovering && (
+                            <div className="mb-1.5">
+                              <span className="inline-flex items-center gap-1 rounded border border-lg-sky/40 bg-lg-blue/25 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-lg-sky">
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                Legacy Covering
+                              </span>
+                            </div>
+                          )}
+
                           <h3 className="line-clamp-1 font-display text-lg font-black uppercase leading-tight tracking-wide text-lg-white transition group-hover:text-lg-sky">
                             {game.title}
                           </h3>
@@ -1207,7 +1255,7 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                 <img
                   src={activeGame.heroUrl}
                   alt={activeGame.title}
-                  className="h-full w-full object-cover opacity-70"
+                  className="h-full w-full object-cover opacity-75"
                 />
               ) : (
                 <img
@@ -1247,14 +1295,14 @@ export function RadarBrowser({ initialGames }: { initialGames: RadarGame[] }) {
                   )}
                 </div>
 
-                {activeGame.logoUrl ? (
+                {shouldShowLogoOverlay(activeGame) ? (
                   <img
                     src={activeGame.logoUrl}
                     alt={activeGame.title}
                     className="max-h-16 max-w-xs object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.9)]"
                   />
                 ) : (
-                  <h2 className="font-display text-3xl font-black uppercase tracking-wide text-lg-white">
+                  <h2 className="font-display text-3xl font-black uppercase tracking-wide text-lg-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
                     {activeGame.title}
                   </h2>
                 )}
