@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, XCircle, Sparkles, Gamepad2 } from 'lucide-react';
 import { getLiveArticleBySlug } from '@/lib/content';
+import { VideoChaptersPlayer } from '@/components/VideoChaptersPlayer';
 
 export default async function ArticlePage({
   params
@@ -67,26 +68,20 @@ export default async function ArticlePage({
         </div>
       </header>
 
-      {/* Embedded Long-Form Video */}
+      {/* Embedded Long-Form Video + Clickable Chapters */}
       {article.youtubeId && !article.isProducedShort ? (
-        <div className="mb-8 overflow-hidden rounded-2xl border border-lg-border bg-black shadow-xl">
-          <div className="aspect-video w-full">
-            <iframe
-              className="h-full w-full"
-              src={`https://www.youtube.com/embed/${article.youtubeId}`}
-              title={article.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-            />
-          </div>
-        </div>
+        <VideoChaptersPlayer
+          youtubeId={article.youtubeId}
+          title={article.title}
+          chapters={article.chapters}
+        />
       ) : (
         <div className="mb-8 overflow-hidden rounded-2xl border border-lg-border bg-lg-surface">
           <img src={article.thumbnail} alt={article.title} className="aspect-video w-full object-cover" />
         </div>
       )}
 
-      {/* Signature Quick Review Verdict Block */}
+      {/* Signature Quick Review Verdict Block (only renders when real verdict data exists) */}
       {article.quickReview && (
         <section className="mb-10 rounded-2xl border border-lg-blue/50 bg-gradient-to-br from-lg-navy via-lg-surface to-lg-black p-6 shadow-lg">
           <div className="mb-3 flex items-center gap-2 font-display text-xs font-black uppercase tracking-[0.22em] text-lg-sky">
