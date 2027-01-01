@@ -19,15 +19,23 @@ import {
   RotateCcw,
   Save,
   X,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Camera,
+  Video
 } from 'lucide-react';
 import type { RadarGame } from '@/lib/radar';
+import type {
+  StudioArticle,
+  ArticleCategory,
+  ArticleStatus
+} from '@/lib/articles';
 
 type StudioTab = 'queue' | 'live' | 'dismissed' | 'articles';
 
 interface StudioClientProps {
   initialAuthenticated: boolean;
   initialGames: RadarGame[];
+  initialArticles: StudioArticle[];
 }
 
 const PLATFORM_CHOICES = ['PC', 'PS5', 'Xbox Series X|S', 'Switch 2', 'Mobile'];
@@ -47,7 +55,8 @@ function normalizeEditorPlatforms(raw: string[]): string[] {
 
 export function StudioClient({
   initialAuthenticated,
-  initialGames
+  initialGames,
+  initialArticles
 }: StudioClientProps) {
   const [authenticated, setAuthenticated] = useState(initialAuthenticated);
   const [password, setPassword] = useState('');
@@ -55,14 +64,17 @@ export function StudioClient({
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [games, setGames] = useState<RadarGame[]>(initialGames);
+  const [articles, setArticles] = useState<StudioArticle[]>(initialArticles);
   const [activeTab, setActiveTab] = useState<StudioTab>('queue');
   const [searchText, setSearchText] = useState('');
   const [liveFilter, setLiveFilter] = useState<'all' | 'covering' | 'indie' | 'no-art'>('all');
+  const [articleFilter, setArticleFilter] = useState<'all' | ArticleStatus>('all');
   const [busySlugs, setBusySlugs] = useState<Record<string, boolean>>({});
+  const [busyArticleIds, setBusyArticleIds] = useState<Record<number, boolean>>({});
   const [sweeping, setSweeping] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Edit Drawer State
+  // Radar Edit Drawer State
   const [editingGame, setEditingGame] = useState<RadarGame | null>(null);
   const [edTitle, setEdTitle] = useState('');
   const [edReleaseDate, setEdReleaseDate] = useState('');
@@ -77,6 +89,19 @@ export function StudioClient({
   const [edCoverage, setEdCoverage] = useState<'covering' | 'open'>('open');
   const [savingEdit, setSavingEdit] = useState(false);
 
+  // Article Edit Drawer State
+  const [editingArticle, setEditingArticle] = useState<StudioArticle | null>(null);
+  const [artTitle, setArtTitle] = useState('');
+  const [artGameTitle, setArtGameTitle] = useState('');
+  const [artCategory, setArtCategory] = useState<ArticleCategory>('news');
+  const [artSummary, setArtSummary] = useState('');
+  const [artSeo, setArtSeo] = useState('');
+  const [artMarkdown, setArtMarkdown] = useState('');
+  const [artHeroUrl, setArtHeroUrl] = useState('');
+  const [artYoutubeId, setArtYoutubeId] = useState('');
+  const [artTags, setArtTags] = useState('');
+  const [savingArticle, setSavingArticle] = useState(false);
+
   function showToast(type: 'ok' | 'err', text: string) {
     setToast({ type, text });
     window.setTimeout(() => {
@@ -84,12 +109,15 @@ export function StudioClient({
     }, 4500);
   }
 
-  async function loadGames() {
-    const res = await fetch('/api/studio/radar', { cache: 'no-store' });
-    const data = (await res.json()) as { ok?: boolean; games?: RadarGame[]; error?: string };
-    if (data.ok && Array.isArray(data.games)) {
-      setGames(data.games);
-    }
+  async function loadAllStudioData() {
+    const [radarRes, artRes] = await Promise.all([
+      fetch('/api/studio/radar', { cache: 'no-store' }),
+      fetch('/api/studio/articles', { cache: 'no-store' })
+    ]);
+    const radarData = (await radarRes.json()) as { ok?: boolean; games?: RadarGame[] };
+    const artData = (await artRes.json()) as { ok?: boolean; articles?: StudioArticle[] };
+    if (radarData.ok && Array.isArray(radarData.games)) setGames(radarData.games);
+    if (artData.ok && Array.isArray(artData.articles)) setArticles(artData.articles);
   }
 
   async function handleLogin(e: React.FormEvent) {
@@ -110,7 +138,7 @@ export function StudioClient({
       } else {
         setAuthenticated(true);
         setPassword('');
-        await loadGames();
+        await loadAllStudioData();
       }
     } catch {
       setLoginError('Network error — please try again.');
@@ -123,6 +151,7 @@ export function StudioClient({
     await fetch('/api/studio/auth', { method: 'DELETE' });
     setAuthenticated(false);
     setGames([]);
+    setArticles([]);
   }
 
   async function handleSteamSweep() {
@@ -133,13 +162,12 @@ export function StudioClient({
       const data = (await res.json()) as {
         ok?: boolean;
         added?: number;
-        skipped?: number;
         error?: string;
       };
       if (!data.ok) {
         showToast('err', data.error || 'Steam sweep failed.');
       } else {
-        await loadGames();
+        await loadAllStudioData();
         setActiveTab('queue');
         showToast(
           'ok',
@@ -207,6 +235,57 @@ export function StudioClient({
     }
   }
 
+  async function quickPatchArticle(
+    id: number,
+    patch: Record<string, unknown>,
+    successMsg?: string
+  ) {
+    setBusyArticleIds((prev) => ({ ...prev, [id]: true }));
+    try {
+      const res = await fetch('/api/studio/articles', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, ...patch })
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        article?: StudioArticle;
+        error?: string;
+      };
+      if (!data.ok || !data.article) {
+        showToast('err', data.error || 'Could not update article.');
+      } else {
+        setArticles((prev) => prev.map((a) => (a.id === id ? data.article! : a)));
+        if (editingArticle?.id === id) setEditingArticle(data.article);
+        if (successMsg) showToast('ok', successMsg);
+      }
+    } catch {
+      showToast('err', 'Network error updating article.');
+    } finally {
+      setBusyArticleIds((prev) => ({ ...prev, [id]: false }));
+    }
+  }
+
+  async function handleDeleteArticle(id: number, title: string) {
+    if (!window.confirm(`Permanently delete article "${title}"?`)) return;
+    setBusyArticleIds((prev) => ({ ...prev, [id]: true }));
+    try {
+      const res = await fetch(`/api/studio/articles?id=${id}`, { method: 'DELETE' });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!data.ok) {
+        showToast('err', data.error || 'Could not delete article.');
+      } else {
+        setArticles((prev) => prev.filter((a) => a.id !== id));
+        if (editingArticle?.id === id) setEditingArticle(null);
+        showToast('ok', `Deleted "${title}".`);
+      }
+    } catch {
+      showToast('err', 'Network error deleting article.');
+    } finally {
+      setBusyArticleIds((prev) => ({ ...prev, [id]: false }));
+    }
+  }
+
   function openEditor(game: RadarGame) {
     setEditingGame(game);
     setEdTitle(game.title);
@@ -220,6 +299,19 @@ export function StudioClient({
     setEdHeroUrl(game.heroUrl || '');
     setEdTier(game.tier);
     setEdCoverage(game.coverageStatus);
+  }
+
+  function openArticleEditor(article: StudioArticle) {
+    setEditingArticle(article);
+    setArtTitle(article.title);
+    setArtGameTitle(article.gameTitle);
+    setArtCategory(article.category);
+    setArtSummary(article.summary);
+    setArtSeo(article.seoDescription);
+    setArtMarkdown(article.contentMarkdown);
+    setArtHeroUrl(article.heroUrl || '');
+    setArtYoutubeId(article.youtubeId || '');
+    setArtTags(article.tags.join(', '));
   }
 
   function toggleEditPlatform(plat: string) {
@@ -271,6 +363,62 @@ export function StudioClient({
     }
   }
 
+  async function handleSaveArticle(e: React.FormEvent, publishNow = false) {
+    e.preventDefault();
+    if (!editingArticle || savingArticle) return;
+    setSavingArticle(true);
+
+    let cleanYt = artYoutubeId.trim();
+    const ytMatch = cleanYt.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+    if (ytMatch) cleanYt = ytMatch[1];
+
+    try {
+      const res = await fetch('/api/studio/articles', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingArticle.id,
+          title: artTitle.trim(),
+          gameTitle: artGameTitle.trim(),
+          category: artCategory,
+          status: publishNow ? 'published' : editingArticle.status,
+          summary: artSummary.trim(),
+          seoDescription: artSeo.trim(),
+          contentMarkdown: artMarkdown,
+          heroUrl: artHeroUrl.trim(),
+          youtubeId: cleanYt,
+          tags: artTags
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean)
+        })
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        article?: StudioArticle;
+        error?: string;
+      };
+      if (!data.ok || !data.article) {
+        showToast('err', data.error || 'Failed to save article.');
+      } else {
+        setArticles((prev) =>
+          prev.map((a) => (a.id === data.article!.id ? data.article! : a))
+        );
+        setEditingArticle(null);
+        showToast(
+          'ok',
+          publishNow
+            ? `Published "${data.article.title}"!`
+            : `Saved draft "${data.article.title}".`
+        );
+      }
+    } catch {
+      showToast('err', 'Network error saving article.');
+    } finally {
+      setSavingArticle(false);
+    }
+  }
+
   const counts = useMemo(() => {
     let queue = 0;
     let live = 0;
@@ -283,8 +431,9 @@ export function StudioClient({
         if (g.coverageStatus === 'covering') covering++;
       } else if (g.status === 'dismissed') dismissed++;
     }
-    return { queue, live, dismissed, covering };
-  }, [games]);
+    const articleDrafts = articles.filter((a) => a.status === 'draft').length;
+    return { queue, live, dismissed, covering, articlesTotal: articles.length, articleDrafts };
+  }, [games, articles]);
 
   const visibleGames = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -306,6 +455,18 @@ export function StudioClient({
       return true;
     });
   }, [games, activeTab, searchText, liveFilter]);
+
+  const visibleArticles = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return articles.filter((a) => {
+      if (articleFilter !== 'all' && a.status !== articleFilter) return false;
+      if (q) {
+        const hay = `${a.title} ${a.gameTitle} ${a.category} ${a.summary}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [articles, articleFilter, searchText]);
 
   /* ---------------- LOGIN GATE ---------------- */
   if (!authenticated) {
@@ -362,7 +523,6 @@ export function StudioClient({
   /* ---------------- AUTHENTICATED STUDIO ---------------- */
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      {/* Toast Notification */}
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-50 rounded-xl border px-4 py-3 text-xs font-medium shadow-2xl backdrop-blur ${
@@ -386,7 +546,7 @@ export function StudioClient({
           </h1>
           <p className="mt-1 text-xs text-lg-muted">
             {counts.live} live on Release Radar ({counts.covering} Legacy Covering) ·{' '}
-            {counts.queue} awaiting review
+            {counts.queue} radar staged · {counts.articleDrafts} article drafts
           </p>
         </div>
 
@@ -428,7 +588,7 @@ export function StudioClient({
               { id: 'queue', label: 'Staging Queue', count: counts.queue },
               { id: 'live', label: 'Live Radar', count: counts.live },
               { id: 'dismissed', label: 'Dismissed', count: counts.dismissed },
-              { id: 'articles', label: 'Articles (Next)', count: null }
+              { id: 'articles', label: 'Articles', count: counts.articlesTotal }
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.id;
@@ -444,35 +604,33 @@ export function StudioClient({
                 }`}
               >
                 {tab.label}
-                {tab.count !== null && (
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] ${
-                      active ? 'bg-black/30 text-lg-white' : 'bg-lg-black/60 text-lg-sky'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] ${
+                    active ? 'bg-black/30 text-lg-white' : 'bg-lg-black/60 text-lg-sky'
+                  }`}
+                >
+                  {tab.count}
+                </span>
               </button>
             );
           })}
         </div>
 
-        {activeTab !== 'articles' && (
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-lg-sky" />
-            <input
-              type="text"
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Search titles, genres..."
-              className="w-full rounded-xl border border-lg-border bg-lg-surface py-2 pl-8 pr-3 text-xs text-lg-white placeholder-lg-muted outline-none focus:border-lg-bright"
-            />
-          </div>
-        )}
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-lg-sky" />
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder={
+              activeTab === 'articles' ? 'Search articles...' : 'Search titles, genres...'
+            }
+            className="w-full rounded-xl border border-lg-border bg-lg-surface py-2 pl-8 pr-3 text-xs text-lg-white placeholder-lg-muted outline-none focus:border-lg-bright"
+          />
+        </div>
       </div>
 
-      {/* Sub-filters for Live Radar Tab */}
+      {/* Sub-filters */}
       {activeTab === 'live' && (
         <div className="mb-5 flex flex-wrap items-center gap-1.5">
           {(
@@ -499,21 +657,184 @@ export function StudioClient({
         </div>
       )}
 
-      {/* ARTICLES PLACEHOLDER TAB */}
-      {activeTab === 'articles' ? (
-        <div className="rounded-2xl border border-lg-border bg-lg-surface/80 p-10 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-lg-sky/30 bg-lg-ocean/40 text-lg-sky">
-            <FileText className="h-6 w-6" />
-          </div>
-          <h2 className="font-display text-2xl font-black uppercase tracking-wide text-lg-white">
-            Automated Article Drafts — Ready for Phase 2B
-          </h2>
-          <p className="mx-auto mt-2 max-w-lg text-sm text-lg-muted">
-            Once we connect Trello, Google Drive, and Gemini, your auto-generated written reviews,
-            Quick Review verdicts (Play It If / Skip It If), and guide checklists will appear right
-            here for 1-click approval before going live.
-          </p>
+      {activeTab === 'articles' && (
+        <div className="mb-5 flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: 'all', label: 'All Articles' },
+              { id: 'draft', label: 'Drafts' },
+              { id: 'published', label: 'Published' },
+              { id: 'archived', label: 'Archived' }
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setArticleFilter(f.id)}
+              className={`rounded-lg px-2.5 py-1 font-display text-[11px] font-bold uppercase tracking-wider transition ${
+                articleFilter === f.id
+                  ? 'bg-lg-ocean text-lg-white ring-1 ring-lg-sky/50'
+                  : 'border border-lg-border bg-lg-black/40 text-lg-muted hover:text-lg-white'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
         </div>
+      )}
+
+      {/* ---------------- ARTICLES TAB ---------------- */}
+      {activeTab === 'articles' ? (
+        visibleArticles.length === 0 ? (
+          <div className="rounded-2xl border border-lg-border bg-lg-surface/80 p-10 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-lg-sky/30 bg-lg-ocean/40 text-lg-sky">
+              <FileText className="h-6 w-6" />
+            </div>
+            <h2 className="font-display text-2xl font-black uppercase tracking-wide text-lg-white">
+              No Article Drafts Yet
+            </h2>
+            <p className="mx-auto mt-2 max-w-lg text-sm text-lg-muted">
+              Run <code className="text-lg-sky">syncFinishedVideosToArticles</code> in Apps Script
+              (or wait for your automatic timer) to pull scripts from Trello&apos;s{' '}
+              <strong className="text-lg-white">Finished Videos</strong> column.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-white/5 overflow-hidden rounded-2xl border border-lg-border bg-lg-surface/80">
+            {visibleArticles.map((art) => {
+              const busy = Boolean(busyArticleIds[art.id]);
+              return (
+                <div
+                  key={art.id}
+                  className={`flex flex-wrap items-center gap-3 px-4 py-3.5 transition lg:flex-nowrap ${
+                    art.status === 'published'
+                      ? 'border-l-[3px] border-l-emerald-400 bg-emerald-950/15'
+                      : 'border-l-[3px] border-l-lg-sky bg-lg-ocean/15'
+                  }`}
+                >
+                  {/* Thumbnail */}
+                  <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-lg-black">
+                    {art.heroUrl ? (
+                      <img
+                        src={art.heroUrl}
+                        alt={art.title}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-lg-muted">
+                        <FileText className="h-4 w-4 opacity-50" />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Info */}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded border border-lg-sky/40 bg-lg-blue/25 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-lg-sky">
+                        {art.category}
+                      </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider ${
+                          art.status === 'published'
+                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                            : 'border-amber-400/40 bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {art.status}
+                      </span>
+                      {art.sourceType === 'produced_short' && (
+                        <span className="rounded border border-purple-400/40 bg-purple-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                          Produced Short
+                        </span>
+                      )}
+                      {art.visualMoments.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded bg-lg-black/60 px-1.5 py-0.5 font-display text-[10px] font-bold text-lg-silver">
+                          <Camera className="h-2.5 w-2.5 text-lg-sky" />
+                          {art.visualMoments.length} Stills Flagged
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="mt-1 truncate font-display text-lg font-black uppercase tracking-wide text-lg-white">
+                      {art.title}
+                    </h3>
+                    <p className="truncate text-xs text-lg-muted">
+                      {art.gameTitle ? `${art.gameTitle} · ` : ''}
+                      {art.summary}
+                    </p>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    {art.status !== 'published' ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          quickPatchArticle(
+                            art.id,
+                            { status: 'published' },
+                            `Published "${art.title}"!`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-lg-blue px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-bright disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Publish
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          quickPatchArticle(
+                            art.id,
+                            { status: 'draft' },
+                            `Moved "${art.title}" back to Drafts.`
+                          )
+                        }
+                        className="rounded-lg border border-lg-border bg-lg-charcoal px-2.5 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-silver hover:text-lg-white disabled:opacity-50"
+                      >
+                        Unpublish
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => openArticleEditor(art)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-lg-border bg-lg-charcoal px-2.5 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-silver transition hover:border-lg-bright hover:text-lg-white"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Review &amp; Edit
+                    </button>
+
+                    {art.googleDocUrl && (
+                      <a
+                        href={art.googleDocUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open Original Google Doc Script"
+                        className="rounded-lg border border-lg-border bg-lg-charcoal p-1.5 text-lg-muted transition hover:border-lg-bright hover:text-lg-white"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleDeleteArticle(art.id, art.title)}
+                      title="Delete article"
+                      className="rounded-lg border border-lg-border bg-lg-charcoal p-1.5 text-lg-muted transition hover:border-rose-500/50 hover:text-rose-300 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
       ) : visibleGames.length === 0 ? (
         <div className="rounded-2xl border border-lg-border bg-lg-surface/70 p-12 text-center">
           <p className="text-sm text-lg-muted">
@@ -523,6 +844,7 @@ export function StudioClient({
           </p>
         </div>
       ) : (
+        /* ---------------- RADAR TABS (QUEUE / LIVE / DISMISSED) ---------------- */
         <div className="divide-y divide-white/5 overflow-hidden rounded-2xl border border-lg-border bg-lg-surface/80">
           {visibleGames.map((game) => {
             const busy = Boolean(busySlugs[game.slug]);
@@ -536,7 +858,6 @@ export function StudioClient({
                     : 'border-l-[3px] border-l-transparent'
                 }`}
               >
-                {/* Thumbnail */}
                 <div className="h-12 w-20 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-lg-black">
                   {game.heroUrl ? (
                     <img
@@ -551,7 +872,6 @@ export function StudioClient({
                   )}
                 </div>
 
-                {/* Game Info */}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <h3 className="truncate font-display text-lg font-black uppercase tracking-wide text-lg-white">
@@ -584,7 +904,6 @@ export function StudioClient({
                   )}
                 </div>
 
-                {/* Action Buttons */}
                 <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   {activeTab === 'queue' && (
                     <>
@@ -701,7 +1020,6 @@ export function StudioClient({
                     </button>
                   )}
 
-                  {/* Edit Button (all tabs) */}
                   <button
                     type="button"
                     onClick={() => openEditor(game)}
@@ -739,7 +1057,260 @@ export function StudioClient({
         </div>
       )}
 
-      {/* INLINE GAME & ARTWORK EDITOR DRAWER */}
+      {/* ---------------- ARTICLE EDITOR DRAWER ---------------- */}
+      {editingArticle && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm"
+          onClick={() => setEditingArticle(null)}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="h-full w-full max-w-2xl overflow-y-auto border-l border-lg-blue/40 bg-lg-bg p-6 shadow-2xl"
+          >
+            <div className="mb-5 flex items-center justify-between border-b border-lg-border pb-4">
+              <div>
+                <p className="font-display text-[11px] font-bold uppercase tracking-widest text-lg-sky">
+                  Article Draft Review
+                </p>
+                <h2 className="font-display text-2xl font-black uppercase tracking-wide text-lg-white">
+                  {editingArticle.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingArticle(null)}
+                className="rounded-lg p-1.5 text-lg-muted hover:bg-lg-surface hover:text-lg-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Review Verdict Box Preview */}
+            {editingArticle.verdictBox && (
+              <div className="mb-5 rounded-xl border border-lg-blue/40 bg-lg-ocean/20 p-4">
+                <p className="font-display text-xs font-bold uppercase tracking-widest text-lg-sky">
+                  At-a-Glance Review Verdict
+                </p>
+                <p className="mt-1.5 text-sm text-lg-white">
+                  {editingArticle.verdictBox.verdict}
+                </p>
+                <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
+                  <div>
+                    <p className="font-display font-bold uppercase text-emerald-300">Play It If</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-lg-silver">
+                      {editingArticle.verdictBox.playIf.map((p, idx) => (
+                        <li key={idx}>{p}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <p className="font-display font-bold uppercase text-rose-300">Skip It If</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-lg-silver">
+                      {editingArticle.verdictBox.skipIf.map((s, idx) => (
+                        <li key={idx}>{s}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Suggested Video Stills */}
+            {editingArticle.visualMoments.length > 0 && (
+              <div className="mb-5 rounded-xl border border-lg-border bg-lg-surface p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-widest text-lg-sky">
+                    <Camera className="h-3.5 w-3.5" />
+                    Suggested Video Stills ({editingArticle.visualMoments.length})
+                  </p>
+                  {artYoutubeId && (
+                    <a
+                      href={`https://www.youtube.com/watch?v=${artYoutubeId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-display text-[11px] font-bold uppercase tracking-wider text-lg-sky hover:underline"
+                    >
+                      <Video className="h-3 w-3" /> Open Video
+                    </a>
+                  )}
+                </div>
+                <div className="space-y-2 text-xs">
+                  {editingArticle.visualMoments.map((vm, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-lg border border-white/5 bg-lg-black/40 p-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold uppercase text-lg-white">
+                          {vm.section}
+                        </span>
+                        {vm.timestampHint && (
+                          <span className="rounded bg-lg-ocean/50 px-1.5 py-0.5 font-display text-[10px] font-bold text-lg-sky">
+                            {vm.timestampHint}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-lg-silver">{vm.visualCue}</p>
+                      <p className="mt-0.5 italic text-lg-muted">Caption: {vm.caption}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={(e) => handleSaveArticle(e, false)} className="space-y-4">
+              <div>
+                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                  Headline
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={artTitle}
+                  onChange={(e) => setArtTitle(e.target.value)}
+                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                    Game Title
+                  </label>
+                  <input
+                    type="text"
+                    value={artGameTitle}
+                    onChange={(e) => setArtGameTitle(e.target.value)}
+                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                    Category
+                  </label>
+                  <select
+                    value={artCategory}
+                    onChange={(e) =>
+                      setArtCategory(
+                        e.target.value === 'review' || e.target.value === 'guide'
+                          ? e.target.value
+                          : 'news'
+                      )
+                    }
+                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                  >
+                    <option value="review">Review</option>
+                    <option value="guide">Guide</option>
+                    <option value="news">News &amp; Events</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                  Card Summary / Deck
+                </label>
+                <textarea
+                  rows={2}
+                  value={artSummary}
+                  onChange={(e) => setArtSummary(e.target.value)}
+                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                    Hero Image URL
+                  </label>
+                  <input
+                    type="url"
+                    value={artHeroUrl}
+                    onChange={(e) => setArtHeroUrl(e.target.value)}
+                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                    YouTube Video URL / ID
+                  </label>
+                  <input
+                    type="text"
+                    value={artYoutubeId}
+                    onChange={(e) => setArtYoutubeId(e.target.value)}
+                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                  Tags (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={artTags}
+                  onChange={(e) => setArtTags(e.target.value)}
+                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                  SEO Meta Description
+                </label>
+                <input
+                  type="text"
+                  value={artSeo}
+                  onChange={(e) => setArtSeo(e.target.value)}
+                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
+                  Article Body (Markdown)
+                </label>
+                <textarea
+                  rows={14}
+                  value={artMarkdown}
+                  onChange={(e) => setArtMarkdown(e.target.value)}
+                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 font-mono text-xs leading-relaxed text-lg-white outline-none focus:border-lg-bright"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-lg-border pt-4">
+                <button
+                  type="button"
+                  onClick={() => setEditingArticle(null)}
+                  className="rounded-lg border border-lg-border px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-lg-silver hover:text-lg-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingArticle}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-lg-sky/40 bg-lg-ocean/50 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-ocean disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  Save Draft
+                </button>
+                <button
+                  type="button"
+                  disabled={savingArticle}
+                  onClick={(e) => handleSaveArticle(e, true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-lg-blue px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-bright disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Save &amp; Publish
+                </button>
+              </div>
+            </form>
+          </aside>
+        </div>
+      )}
+
+      {/* ---------------- RADAR GAME EDITOR DRAWER ---------------- */}
       {editingGame && (
         <div
           className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm"
@@ -767,7 +1338,6 @@ export function StudioClient({
               </button>
             </div>
 
-            {/* Live Artwork Preview (Locked full height with shrink-0) */}
             <div className="mb-5 shrink-0 overflow-hidden rounded-xl border border-lg-border bg-lg-black">
               <div className="relative h-36 w-full">
                 {edHeroUrl ? (
@@ -911,7 +1481,6 @@ export function StudioClient({
                   type="text"
                   value={edMulti}
                   onChange={(e) => setEdMulti(e.target.value)}
-                  placeholder="Single-Player, 4-Player Co-op, etc."
                   className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
                 />
               </div>
@@ -937,7 +1506,6 @@ export function StudioClient({
                   type="url"
                   value={edStoreUrl}
                   onChange={(e) => setEdStoreUrl(e.target.value)}
-                  placeholder="https://store.steampowered.com/app/..."
                   className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
                 />
               </div>
@@ -950,7 +1518,6 @@ export function StudioClient({
                   type="text"
                   value={edTrailerId}
                   onChange={(e) => setEdTrailerId(e.target.value)}
-                  placeholder="https://youtube.com/watch?v=... or 11-char ID"
                   className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
                 />
               </div>
