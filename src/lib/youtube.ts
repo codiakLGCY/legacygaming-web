@@ -1,4 +1,5 @@
-import type { Article, ContentCategory, GameHub } from './content';
+import type { Article, ContentCategory, GameHub, VideoChapter } from './content';
+import { fetchSteamGridDBArtwork } from './steamgriddb';
 
 const YT_API_BASE = 'https://www.googleapis.com/youtube/v3';
 const CHANNEL_HANDLE = 'LegacyGamingUS';
@@ -28,6 +29,18 @@ const NEWS_TITLE_PATTERNS = [
   /state of play|xbox showcase|nintendo direct|gamescom|tgs|pax/i,
   /\bnews\b|\breveal|\bdelay|\bannounced|\bupcoming|\btrailer\b/i,
   /games coming|release date|must-play games|worth grabbing/i
+];
+
+const BOILERPLATE_PATTERNS = [
+  /legacy gaming merch/i,
+  /join this channel/i,
+  /follow legacy gaming/i,
+  /subscribe to/i,
+  /business inquiries/i,
+  /use code\b/i,
+  /promo code/i,
+  /tiktok:|discord:|twitter:|instagram:|twitch:/i,
+  /https?:\/\/(www\.)?(tiktok|discord|twitter|x|instagram|youtube|bit\.ly|legacygaming\.gg\/shop)/i
 ];
 
 interface YTThumbnailSet {
@@ -165,23 +178,73 @@ function formatDurationLabel(seconds: number): string {
   return `${mins} min watch`;
 }
 
+function parseTimestampToSeconds(ts: string): number {
+  const parts = ts.split(':').map((n) => Number(n));
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return 0;
+}
+
+function extractChapters(desc: string): VideoChapter[] {
+  const chapters: VideoChapter[] = [];
+  const lines = desc.split(/\r?\n/);
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    const match = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*[-–—|]?\s+(.+)$/);
+    if (match) {
+      const time = match[1];
+      const label = match[2].trim();
+      if (label.length >= 2) {
+        chapters.push({
+          time,
+          seconds: parseTimestampToSeconds(time),
+          label
+        });
+      }
+    }
+  }
+  return chapters;
+}
+
+function isBoilerplateBlock(block: string): boolean {
+  const trimmed = block.trim();
+  if (!trimmed) return true;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  if (/^#/.test(trimmed)) return true;
+  if (BOILERPLATE_PATTERNS.some((re) => re.test(trimmed))) return true;
+  // Skip blocks that are purely timestamp lines (handled separately as Video Chapters)
+  const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const timestampLines = lines.filter((l) => /^\d{1,2}:\d{2}/.test(l));
+  if (lines.length > 0 && timestampLines.length / lines.length >= 0.5) return true;
+  return false;
+}
+
 function cleanDescriptionExcerpt(desc: string): string {
   const lines = desc
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l && !/^https?:\/\//i.test(l) && !/^#/.test(l) && !/^\d{1,2}:\d{2}/.test(l));
+    .filter(
+      (l) =>
+        l &&
+        !/^https?:\/\//i.test(l) &&
+        !/^#/.test(l) &&
+        !/^\d{1,2}:\d{2}/.test(l) &&
+        !BOILERPLATE_PATTERNS.some((re) => re.test(l))
+    );
   const first = lines[0] || 'Watch the full Legacy Gaming breakdown and coverage.';
   return first.length > 180 ? `${first.slice(0, 177)}...` : first;
 }
 
 function buildSectionsFromDescription(desc: string, title: string): { heading: string; body: string }[] {
-  const paragraphs = desc
+  const cleanParagraphs = desc
     .split(/\n\s*\n/)
     .map((p) => p.trim())
-    .filter((p) => p && !/^https?:\/\/\S+$/i.test(p))
-    .slice(0, 5);
+    .filter((p) => !isBoilerplateBlock(p))
+    .slice(0, 3);
 
-  if (paragraphs.length === 0) {
+  if (cleanParagraphs.length === 0) {
     return [
       {
         heading: 'Video Overview',
@@ -190,8 +253,8 @@ function buildSectionsFromDescription(desc: string, title: string): { heading: s
     ];
   }
 
-  return paragraphs.map((p, idx) => ({
-    heading: idx === 0 ? 'Overview' : idx === 1 ? 'Key Details & Timestamps' : 'More Info',
+  return cleanParagraphs.map((p, idx) => ({
+    heading: idx === 0 ? 'Overview' : 'Additional Notes',
     body: p
   }));
 }
@@ -271,6 +334,7 @@ function toArticle(video: YTVideo, category: ContentCategory, matchedHub?: GameH
   const desc = video.snippet.description || '';
   const seconds = parseIsoDurationSeconds(video.contentDetails?.duration || '');
   const excerpt = cleanDescriptionExcerpt(desc);
+  const chapters = extractChapters(desc);
 
   return {
     slug: `${slugify(title)}--${video.id}`,
@@ -285,14 +349,7 @@ function toArticle(video: YTVideo, category: ContentCategory, matchedHub?: GameH
     youtubeId: video.id,
     isProducedShort: false,
     thumbnail: pickThumbnail(video.snippet.thumbnails, video.id),
-    quickReview:
-      category === 'review'
-        ? {
-            verdict: excerpt,
-            playIf: ['Watch the full Brutally Honest Review above for our complete breakdown.'],
-            skipIf: ['Written Quick Review bullets will auto-populate here once Phase 2 AI sync is live.']
-          }
-        : undefined,
+    chapters: chapters.length > 0 ? chapters : undefined,
     sections: buildSectionsFromDescription(desc, title)
   };
 }
@@ -314,7 +371,7 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
   ]);
 
   const rawPlaylists = playlistsRes?.items || [];
-  const games: GameHub[] = rawPlaylists
+  const baseGames: GameHub[] = rawPlaylists
     .filter(isGameHubPlaylist)
     .map((pl) => {
       const cleanTitle = cleanGameTitleFromPlaylist(pl.snippet.title);
@@ -335,11 +392,24 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     });
 
   const seenGameSlugs = new Set<string>();
-  const uniqueGames = games.filter((g) => {
+  const dedupedGames = baseGames.filter((g) => {
     if (!g.slug || seenGameSlugs.has(g.slug)) return false;
     seenGameSlugs.add(g.slug);
     return true;
   });
+
+  // Enrich Game Hubs with official SteamGridDB icons, transparent logos, and textless hero banners
+  const enrichedGames = await Promise.all(
+    dedupedGames.map(async (game) => {
+      const art = await fetchSteamGridDBArtwork(game.title);
+      return {
+        ...game,
+        coverImage: art.heroUrl || game.coverImage,
+        iconUrl: art.iconUrl,
+        logoUrl: art.logoUrl
+      };
+    })
+  );
 
   const reviewVideoIds = new Set(
     reviewItems
@@ -365,7 +435,7 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     if (isShort || hasShortsTag) continue;
 
     const category = classifyVideo(video.snippet.title, reviewVideoIds.has(id));
-    const matchedHub = matchGameHub(video.snippet.title, uniqueGames);
+    const matchedHub = matchGameHub(video.snippet.title, enrichedGames);
     articles.push(toArticle(video, category, matchedHub));
   }
 
@@ -377,7 +447,7 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     return tb - ta;
   });
 
-  return { games: uniqueGames, articles };
+  return { games: enrichedGames, articles };
 }
 
 export async function fetchYouTubePlaylistArticles(hub: GameHub): Promise<Article[]> {
