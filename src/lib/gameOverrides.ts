@@ -10,7 +10,7 @@ export interface GameArtOverride {
 }
 
 /**
- * Keyed by Game Hub slug (e.g. "gta-6", "deadlock", "hunger").
+ * Keyed by Game Hub / Radar slug.
  */
 export const GAME_OVERRIDES: Record<string, GameArtOverride> = {
   'gta-6': {
@@ -30,5 +30,20 @@ export const GAME_OVERRIDES: Record<string, GameArtOverride> = {
   },
   hunger: {
     steamAppId: 1752080
+  },
+  fable: {
+    steamAppId: 2769570
+  },
+  exodus: {
+    steamAppId: 3230960
+  },
+  'god-save-birmingham': {
+    steamAppId: 3073940
+  },
+  'no-rest-for-the-wicked': {
+    steamAppId: 1371980
+  },
+  'the-cube': {
+    searchName: 'The CUBE Atomic Heart'
   }
 };
