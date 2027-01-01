@@ -7,7 +7,9 @@ export const REVIEWS_PLAYLIST_ID = 'PL3cd64h-4d1A6UKS5YS51Qg-FEdwD1wsW';
 const REVALIDATE_SECONDS = 1800; // 30-minute cache
 
 const NON_GAME_PLAYLIST_PATTERNS = [
-  /brutally honest review/i,
+  /brutally honest/i,
+  /\bimpressions?\b/i,
+  /codename\s*:/i,
   /\breviews?\b/i,
   /\bshorts?\b/i,
   /\blive\s*streams?\b/i,
@@ -385,7 +387,7 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
           pl.snippet.description?.trim() ||
           `All Legacy Gaming reviews, guides, and deep-dive videos for ${cleanTitle}.`,
         accentColor: '#0088CE',
-        coverImage: '', // Populated from SteamGridDB only (never a noisy YouTube thumbnail)
+        coverImage: '',
         playlistId: pl.id,
         videoCount: pl.contentDetails.itemCount,
         lastCoveredAt: Number.isNaN(plTime) ? 0 : plTime
@@ -399,7 +401,6 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     return true;
   });
 
-  // Enrich Game Hubs with official SteamGridDB art (with smart overrides)
   const enrichedGames = await Promise.all(
     dedupedGames.map(async (game) => {
       const art = await fetchSteamGridDBArtwork(game.title, game.slug);
@@ -424,7 +425,6 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
   const allIds = Array.from(new Set([...uploadVideoIds, ...Array.from(reviewVideoIds)]));
   const videoMap = await fetchVideosByIds(allIds);
 
-  // Track the most recent video publish timestamp per Game Hub
   const latestByGameSlug = new Map<string, number>();
 
   const articles: Article[] = [];
@@ -452,7 +452,6 @@ export async function fetchYouTubeSiteData(): Promise<YouTubeSiteData | null> {
     articles.push(toArticle(video, category, matchedHub));
   }
 
-  // Update each Game Hub's lastCoveredAt with its newest video timestamp and sort newest first
   const finalGames = enrichedGames
     .map((g) => ({
       ...g,
