@@ -6,10 +6,9 @@ import { slugify } from '@/lib/youtube';
 
 export const dynamic = 'force-dynamic';
 
-interface SteamComingSoonItem {
-  id: number;
-  name: string;
-  header_image?: string;
+interface SteamSearchItem {
+  name?: string;
+  logo?: string;
 }
 
 interface SteamAppDetails {
@@ -28,7 +27,6 @@ function parseSteamDate(raw?: string): { releaseDate: string; releaseMonth: stri
     return { releaseDate: 'TBA 2027', releaseMonth: 'TBA 2027' };
   }
 
-  // Exact date like "Mar 18, 2027" or "18 Mar, 2027"
   const parsed = new Date(clean);
   if (!Number.isNaN(parsed.getTime()) && /\d{4}/.test(clean) && /\d{1,2}/.test(clean)) {
     const yyyy = parsed.getFullYear();
@@ -50,6 +48,50 @@ function parseSteamDate(raw?: string): { releaseDate: string; releaseMonth: stri
   return { releaseDate: clean, releaseMonth: 'TBA 2027' };
 }
 
+async function fetchPopularUpcomingCandidates(): Promise<{ id: number; name: string }[]> {
+  const results: { id: number; name: string }[] = [];
+  const seen = new Set<number>();
+
+  // Primary: Valve's wishlist-ranked Popular Upcoming full games (category1=998)
+  try {
+    const res = await fetch(
+      'https://store.steampowered.com/search/results/?query&filter=popularcomingsoon&category1=998&json=1',
+      { cache: 'no-store' }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as { items?: SteamSearchItem[] };
+      for (const item of json.items || []) {
+        const name = String(item.name || '').trim();
+        const match = String(item.logo || '').match(/\/apps\/(\d+)\//i);
+        const id = match ? Number(match[1]) : 0;
+        if (!id || !name || seen.has(id)) continue;
+        seen.add(id);
+        results.push({ id, name });
+      }
+    }
+  } catch {
+    // Fall through to secondary endpoint
+  }
+
+  if (results.length > 0) return results;
+
+  // Fallback: Featured Categories coming_soon
+  const fallbackRes = await fetch(
+    'https://store.steampowered.com/api/featuredcategories?cc=us&l=english',
+    { cache: 'no-store' }
+  );
+  if (!fallbackRes.ok) return [];
+  const fallbackJson = (await fallbackRes.json()) as {
+    coming_soon?: { items?: { id: number; name: string }[] };
+  };
+  for (const item of fallbackJson.coming_soon?.items || []) {
+    if (!item.id || !item.name || seen.has(item.id)) continue;
+    seen.add(item.id);
+    results.push({ id: item.id, name: item.name });
+  }
+  return results;
+}
+
 export async function POST() {
   if (!(await isStudioAuthenticated())) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
@@ -62,23 +104,14 @@ export async function POST() {
       return NextResponse.json({ ok: false, error: 'Database unavailable' }, { status: 500 });
     }
 
-    const featuredRes = await fetch(
-      'https://store.steampowered.com/api/featuredcategories?cc=us&l=english',
-      { cache: 'no-store' }
-    );
-    if (!featuredRes.ok) {
+    const rawItems = await fetchPopularUpcomingCandidates();
+    if (rawItems.length === 0) {
       return NextResponse.json(
-        { ok: false, error: `Steam API returned HTTP ${featuredRes.status}` },
+        { ok: false, error: 'Steam returned no upcoming candidates right now.' },
         { status: 502 }
       );
     }
 
-    const featuredJson = (await featuredRes.json()) as {
-      coming_soon?: { items?: SteamComingSoonItem[] };
-    };
-    const rawItems = featuredJson.coming_soon?.items || [];
-
-    // Deduplicate by Steam App ID and skip already-tracked games
     const existingRes = await pool.query('SELECT slug, steam_app_id FROM radar_games');
     const existingSlugs = new Set<string>();
     const existingAppIds = new Set<number>();
@@ -87,15 +120,12 @@ export async function POST() {
       if (typeof r.steam_app_id === 'number') existingAppIds.add(r.steam_app_id);
     }
 
-    const candidates: SteamComingSoonItem[] = [];
-    const seenIds = new Set<number>();
+    const candidates: { id: number; name: string }[] = [];
     for (const item of rawItems) {
-      if (!item.id || !item.name || seenIds.has(item.id)) continue;
-      seenIds.add(item.id);
       const slug = slugify(item.name);
       if (!slug || existingSlugs.has(slug) || existingAppIds.has(item.id)) continue;
       candidates.push(item);
-      if (candidates.length >= 12) break;
+      if (candidates.length >= 10) break;
     }
 
     let added = 0;
@@ -116,7 +146,7 @@ export async function POST() {
           { success?: boolean; data?: SteamAppDetails }
         >;
         const data = detailsJson[String(item.id)]?.data;
-        if (!data || data.type !== 'game') {
+        if (!data || data.type !== 'game' || data.release_date?.coming_soon === false) {
           skipped++;
           continue;
         }
@@ -147,7 +177,7 @@ export async function POST() {
 
         const { releaseDate, releaseMonth } = parseSteamDate(data.release_date?.date);
         const art = await resolveRadarArtwork({ title, steamAppId: item.id });
-        const heroUrl = art.heroUrl || data.header_image || item.header_image || null;
+        const heroUrl = art.heroUrl || data.header_image || null;
 
         await pool.query(
           `
@@ -169,7 +199,7 @@ export async function POST() {
             releaseDate,
             releaseMonth,
             ['PC'],
-            displayGenres || 'Steam Upcoming',
+            displayGenres || 'Steam Popular Upcoming',
             multiplayer,
             String(data.short_description || '').trim().slice(0, 400),
             `https://store.steampowered.com/app/${item.id}/`,
