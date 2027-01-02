@@ -4,6 +4,7 @@ import {
   listStudioArticles,
   updateStudioArticle,
   type ArticleCategory,
+  type ArticleFaqItem,
   type ArticleStatus,
   type ReviewVerdictBox
 } from '@/lib/articles';
@@ -33,14 +34,18 @@ export async function PATCH(request: Request) {
   try {
     const body = (await request.json()) as {
       id?: number;
+      slug?: string;
       title?: string;
       gameTitle?: string;
       category?: ArticleCategory;
       status?: ArticleStatus;
+      authorName?: string;
       summary?: string;
       seoDescription?: string;
+      quickAnswer?: string;
       contentMarkdown?: string;
       verdictBox?: ReviewVerdictBox | null;
+      faqs?: ArticleFaqItem[];
       tags?: string[];
       youtubeId?: string;
       heroUrl?: string;
@@ -48,7 +53,10 @@ export async function PATCH(request: Request) {
 
     const id = Number(body.id);
     if (!Number.isFinite(id) || id <= 0) {
-      return NextResponse.json({ ok: false, error: 'Valid article id is required.' }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: 'Valid article id is required.' },
+        { status: 400 }
+      );
     }
 
     const updated = await updateStudioArticle(id, body);
@@ -72,7 +80,10 @@ export async function DELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = Number(searchParams.get('id'));
     if (!Number.isFinite(id) || id <= 0) {
-      return NextResponse.json({ ok: false, error: 'Valid article id is required.' }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: 'Valid article id is required.' },
+        { status: 400 }
+      );
     }
 
     await deleteStudioArticle(id);
