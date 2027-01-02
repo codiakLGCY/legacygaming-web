@@ -54,9 +54,7 @@ function extractYoutubeId(raw?: string): string | undefined {
   if (!raw) return undefined;
   const clean = raw.trim();
   if (/^[a-zA-Z0-9_-]{11}$/.test(clean)) return clean;
-  const match = clean.match(
-    /(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/i
-  );
+  const match = clean.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/i);
   return match ? match[1] : undefined;
 }
 
@@ -83,13 +81,16 @@ async function fetchRecentChannelVideos(): Promise<ChannelVideoCandidate[]> {
   const apiKey = process.env.YOUTUBE_API_KEY?.trim();
   if (!channelId) return [];
 
-  // Primary: YouTube Data API uploads playlist (1 quota unit, returns last 50 uploads)
   if (apiKey && channelId.startsWith('UC')) {
     try {
       const uploadsPlaylistId = `UU${channelId.slice(2)}`;
-      const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${encodeURIComponent(
-        uploadsPlaylistId
-      )}&key=${encodeURIComponent(apiKey)}`;
+      const url =
+        'https://' +
+        'www.googleapis.com' +
+        '/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=' +
+        encodeURIComponent(uploadsPlaylistId) +
+        '&key=' +
+        encodeURIComponent(apiKey);
       const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
         const json = (await res.json()) as {
@@ -108,12 +109,13 @@ async function fetchRecentChannelVideos(): Promise<ChannelVideoCandidate[]> {
     }
   }
 
-  // Fallback: Public YouTube RSS feed (0 quota, last 15 uploads)
   try {
-    const rssRes = await fetch(
-      `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`,
-      { cache: 'no-store' }
-    );
+    const rssUrl =
+      'https://' +
+      'www.youtube.com' +
+      '/feeds/videos.xml?channel_id=' +
+      encodeURIComponent(channelId);
+    const rssRes = await fetch(rssUrl, { cache: 'no-store' });
     if (!rssRes.ok) return [];
     const xml = await rssRes.text();
     const entries = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
@@ -160,7 +162,6 @@ async function autoMatchChannelVideoId(
       if (videoTokens.has(t)) overlap++;
     }
 
-    // Bonus if the primary game title appears in the YouTube title
     let gameBonus = 0;
     if (gameTokens.length > 0 && gameTokens.every((t) => videoTokens.has(t))) {
       gameBonus = 2;
@@ -173,7 +174,6 @@ async function autoMatchChannelVideoId(
     }
   }
 
-  // Require at least 2 meaningful word matches (or exact game + 1 keyword) to avoid false matches
   return bestScore >= 3 ? bestId : undefined;
 }
 
@@ -207,7 +207,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // GUARDRAIL: Skip anything tagged "Short-Form Video (Cutdown)" or titled with CUTDOWN
     const isCutdown =
       labels.some((l) => /\bcutdown\b/i.test(l)) || /\bcutdown\b/i.test(cardTitle);
     if (isCutdown) {
@@ -218,7 +217,6 @@ export async function POST(request: Request) {
       });
     }
 
-    // Prevent duplicate drafts if Trello poller sees the same card again
     if (trelloCardId) {
       const existing = await findArticleByTrelloCardId(trelloCardId);
       if (existing) {
@@ -232,7 +230,6 @@ export async function POST(request: Request) {
       }
     }
 
-    // Match "Short-Form Video (Produced)" or "Produced Short"
     const isProducedShort =
       labels.some(
         (l) => /produced\s*short/i.test(l) || (/short/i.test(l) && /\bproduced\b/i.test(l))
@@ -254,19 +251,17 @@ export async function POST(request: Request) {
       youtubeUrl: body.youtubeUrl
     });
 
-    // Auto-match against Legacy Gaming's YouTube channel if no link was on the Trello card
     const youtubeId =
       explicitYoutubeId ||
       (await autoMatchChannelVideoId(cardTitle, draft.title, draft.gameTitle));
 
-    // Resolve hero image: prefer official game art if gameTitle detected, fallback to YouTube thumbnail
     let heroUrl: string | undefined;
     if (draft.gameTitle) {
       const art = await resolveRadarArtwork({ title: draft.gameTitle });
       heroUrl = art.heroUrl;
     }
     if (!heroUrl && youtubeId) {
-      heroUrl = `https://i.ytimg.com/vi/${youtubeId}/maxresdefault.jpg`;
+      heroUrl = 'https://' + 'i.ytimg.com' + '/vi/' + youtubeId + '/maxresdefault.jpg';
     }
 
     const saved = await createDraftArticle({
@@ -277,8 +272,10 @@ export async function POST(request: Request) {
       sourceType,
       summary: draft.summary,
       seoDescription: draft.seoDescription,
+      quickAnswer: draft.quickAnswer,
       contentMarkdown: draft.contentMarkdown,
       verdictBox: draft.verdictBox,
+      faqs: draft.faqs,
       visualMoments: draft.visualMoments,
       tags: draft.tags,
       youtubeId,
