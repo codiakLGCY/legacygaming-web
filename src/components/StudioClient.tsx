@@ -20,15 +20,10 @@ import {
   Save,
   X,
   Image as ImageIcon,
-  Camera,
-  Video
+  Camera
 } from 'lucide-react';
 import type { RadarGame } from '@/lib/radar';
-import type {
-  StudioArticle,
-  ArticleCategory,
-  ArticleStatus
-} from '@/lib/articles';
+import type { StudioArticle, ArticleStatus } from '@/lib/articles';
 
 type StudioTab = 'queue' | 'live' | 'dismissed' | 'articles';
 
@@ -65,7 +60,7 @@ export function StudioClient({
 
   const [games, setGames] = useState<RadarGame[]>(initialGames);
   const [articles, setArticles] = useState<StudioArticle[]>(initialArticles);
-  const [activeTab, setActiveTab] = useState<StudioTab>('queue');
+  const [activeTab, setActiveTab] = useState<StudioTab>('articles');
   const [searchText, setSearchText] = useState('');
   const [liveFilter, setLiveFilter] = useState<'all' | 'covering' | 'indie' | 'no-art'>('all');
   const [articleFilter, setArticleFilter] = useState<'all' | ArticleStatus>('all');
@@ -88,19 +83,6 @@ export function StudioClient({
   const [edTier, setEdTier] = useState<'major' | 'indie'>('major');
   const [edCoverage, setEdCoverage] = useState<'covering' | 'open'>('open');
   const [savingEdit, setSavingEdit] = useState(false);
-
-  // Article Edit Drawer State
-  const [editingArticle, setEditingArticle] = useState<StudioArticle | null>(null);
-  const [artTitle, setArtTitle] = useState('');
-  const [artGameTitle, setArtGameTitle] = useState('');
-  const [artCategory, setArtCategory] = useState<ArticleCategory>('news');
-  const [artSummary, setArtSummary] = useState('');
-  const [artSeo, setArtSeo] = useState('');
-  const [artMarkdown, setArtMarkdown] = useState('');
-  const [artHeroUrl, setArtHeroUrl] = useState('');
-  const [artYoutubeId, setArtYoutubeId] = useState('');
-  const [artTags, setArtTags] = useState('');
-  const [savingArticle, setSavingArticle] = useState(false);
 
   function showToast(type: 'ok' | 'err', text: string) {
     setToast({ type, text });
@@ -256,7 +238,6 @@ export function StudioClient({
         showToast('err', data.error || 'Could not update article.');
       } else {
         setArticles((prev) => prev.map((a) => (a.id === id ? data.article! : a)));
-        if (editingArticle?.id === id) setEditingArticle(data.article);
         if (successMsg) showToast('ok', successMsg);
       }
     } catch {
@@ -276,7 +257,6 @@ export function StudioClient({
         showToast('err', data.error || 'Could not delete article.');
       } else {
         setArticles((prev) => prev.filter((a) => a.id !== id));
-        if (editingArticle?.id === id) setEditingArticle(null);
         showToast('ok', `Deleted "${title}".`);
       }
     } catch {
@@ -299,19 +279,6 @@ export function StudioClient({
     setEdHeroUrl(game.heroUrl || '');
     setEdTier(game.tier);
     setEdCoverage(game.coverageStatus);
-  }
-
-  function openArticleEditor(article: StudioArticle) {
-    setEditingArticle(article);
-    setArtTitle(article.title);
-    setArtGameTitle(article.gameTitle);
-    setArtCategory(article.category);
-    setArtSummary(article.summary);
-    setArtSeo(article.seoDescription);
-    setArtMarkdown(article.contentMarkdown);
-    setArtHeroUrl(article.heroUrl || '');
-    setArtYoutubeId(article.youtubeId || '');
-    setArtTags(article.tags.join(', '));
   }
 
   function toggleEditPlatform(plat: string) {
@@ -360,62 +327,6 @@ export function StudioClient({
       showToast('err', 'Network error saving changes.');
     } finally {
       setSavingEdit(false);
-    }
-  }
-
-  async function handleSaveArticle(e: React.FormEvent, publishNow = false) {
-    e.preventDefault();
-    if (!editingArticle || savingArticle) return;
-    setSavingArticle(true);
-
-    let cleanYt = artYoutubeId.trim();
-    const ytMatch = cleanYt.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/);
-    if (ytMatch) cleanYt = ytMatch[1];
-
-    try {
-      const res = await fetch('/api/studio/articles', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: editingArticle.id,
-          title: artTitle.trim(),
-          gameTitle: artGameTitle.trim(),
-          category: artCategory,
-          status: publishNow ? 'published' : editingArticle.status,
-          summary: artSummary.trim(),
-          seoDescription: artSeo.trim(),
-          contentMarkdown: artMarkdown,
-          heroUrl: artHeroUrl.trim(),
-          youtubeId: cleanYt,
-          tags: artTags
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean)
-        })
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        article?: StudioArticle;
-        error?: string;
-      };
-      if (!data.ok || !data.article) {
-        showToast('err', data.error || 'Failed to save article.');
-      } else {
-        setArticles((prev) =>
-          prev.map((a) => (a.id === data.article!.id ? data.article! : a))
-        );
-        setEditingArticle(null);
-        showToast(
-          'ok',
-          publishNow
-            ? `Published "${data.article.title}"!`
-            : `Saved draft "${data.article.title}".`
-        );
-      }
-    } catch {
-      showToast('err', 'Network error saving article.');
-    } finally {
-      setSavingArticle(false);
     }
   }
 
@@ -703,6 +614,7 @@ export function StudioClient({
           <div className="divide-y divide-white/5 overflow-hidden rounded-2xl border border-lg-border bg-lg-surface/80">
             {visibleArticles.map((art) => {
               const busy = Boolean(busyArticleIds[art.id]);
+              const aeoReady = Boolean(art.quickAnswer?.trim()) && (art.faqs?.length || 0) >= 3;
               return (
                 <div
                   key={art.id}
@@ -742,6 +654,12 @@ export function StudioClient({
                       >
                         {art.status}
                       </span>
+                      {aeoReady && (
+                        <span className="inline-flex items-center gap-0.5 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                          <Sparkles className="h-2.5 w-2.5" />
+                          AEO Ready
+                        </span>
+                      )}
                       {art.sourceType === 'produced_short' && (
                         <span className="rounded border border-purple-400/40 bg-purple-500/15 px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-wider text-purple-300">
                           Produced Short
@@ -766,6 +684,14 @@ export function StudioClient({
 
                   {/* Actions */}
                   <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    <Link
+                      href={`/studio/articles/${art.id}`}
+                      className="inline-flex items-center gap-1 rounded-lg bg-lg-blue px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-bright"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Open Editor
+                    </Link>
+
                     {art.status !== 'published' ? (
                       <button
                         type="button"
@@ -777,7 +703,7 @@ export function StudioClient({
                             `Published "${art.title}"!`
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg bg-lg-blue px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-bright disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Publish
@@ -798,15 +724,6 @@ export function StudioClient({
                         Unpublish
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={() => openArticleEditor(art)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-lg-border bg-lg-charcoal px-2.5 py-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-lg-silver transition hover:border-lg-bright hover:text-lg-white"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      Review &amp; Edit
-                    </button>
 
                     {art.googleDocUrl && (
                       <a
@@ -1057,259 +974,6 @@ export function StudioClient({
         </div>
       )}
 
-      {/* ---------------- ARTICLE EDITOR DRAWER ---------------- */}
-      {editingArticle && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm"
-          onClick={() => setEditingArticle(null)}
-        >
-          <aside
-            onClick={(e) => e.stopPropagation()}
-            className="h-full w-full max-w-2xl overflow-y-auto border-l border-lg-blue/40 bg-lg-bg p-6 shadow-2xl"
-          >
-            <div className="mb-5 flex items-center justify-between border-b border-lg-border pb-4">
-              <div>
-                <p className="font-display text-[11px] font-bold uppercase tracking-widest text-lg-sky">
-                  Article Draft Review
-                </p>
-                <h2 className="font-display text-2xl font-black uppercase tracking-wide text-lg-white">
-                  {editingArticle.title}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingArticle(null)}
-                className="rounded-lg p-1.5 text-lg-muted hover:bg-lg-surface hover:text-lg-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Review Verdict Box Preview */}
-            {editingArticle.verdictBox && (
-              <div className="mb-5 rounded-xl border border-lg-blue/40 bg-lg-ocean/20 p-4">
-                <p className="font-display text-xs font-bold uppercase tracking-widest text-lg-sky">
-                  At-a-Glance Review Verdict
-                </p>
-                <p className="mt-1.5 text-sm text-lg-white">
-                  {editingArticle.verdictBox.verdict}
-                </p>
-                <div className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
-                  <div>
-                    <p className="font-display font-bold uppercase text-emerald-300">Play It If</p>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-lg-silver">
-                      {editingArticle.verdictBox.playIf.map((p, idx) => (
-                        <li key={idx}>{p}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div>
-                    <p className="font-display font-bold uppercase text-rose-300">Skip It If</p>
-                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-lg-silver">
-                      {editingArticle.verdictBox.skipIf.map((s, idx) => (
-                        <li key={idx}>{s}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Suggested Video Stills */}
-            {editingArticle.visualMoments.length > 0 && (
-              <div className="mb-5 rounded-xl border border-lg-border bg-lg-surface p-4">
-                <div className="mb-2 flex items-center justify-between">
-                  <p className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-widest text-lg-sky">
-                    <Camera className="h-3.5 w-3.5" />
-                    Suggested Video Stills ({editingArticle.visualMoments.length})
-                  </p>
-                  {artYoutubeId && (
-                    <a
-                      href={`https://www.youtube.com/watch?v=${artYoutubeId}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-display text-[11px] font-bold uppercase tracking-wider text-lg-sky hover:underline"
-                    >
-                      <Video className="h-3 w-3" /> Open Video
-                    </a>
-                  )}
-                </div>
-                <div className="space-y-2 text-xs">
-                  {editingArticle.visualMoments.map((vm, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-lg border border-white/5 bg-lg-black/40 p-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-bold uppercase text-lg-white">
-                          {vm.section}
-                        </span>
-                        {vm.timestampHint && (
-                          <span className="rounded bg-lg-ocean/50 px-1.5 py-0.5 font-display text-[10px] font-bold text-lg-sky">
-                            {vm.timestampHint}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-lg-silver">{vm.visualCue}</p>
-                      <p className="mt-0.5 italic text-lg-muted">Caption: {vm.caption}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <form onSubmit={(e) => handleSaveArticle(e, false)} className="space-y-4">
-              <div>
-                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                  Headline
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={artTitle}
-                  onChange={(e) => setArtTitle(e.target.value)}
-                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                    Game Title
-                  </label>
-                  <input
-                    type="text"
-                    value={artGameTitle}
-                    onChange={(e) => setArtGameTitle(e.target.value)}
-                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                    Category
-                  </label>
-                  <select
-                    value={artCategory}
-                    onChange={(e) =>
-                      setArtCategory(
-                        e.target.value === 'review' || e.target.value === 'guide'
-                          ? e.target.value
-                          : 'news'
-                      )
-                    }
-                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                  >
-                    <option value="review">Review</option>
-                    <option value="guide">Guide</option>
-                    <option value="news">News &amp; Events</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                  Card Summary / Deck
-                </label>
-                <textarea
-                  rows={2}
-                  value={artSummary}
-                  onChange={(e) => setArtSummary(e.target.value)}
-                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                    Hero Image URL
-                  </label>
-                  <input
-                    type="url"
-                    value={artHeroUrl}
-                    onChange={(e) => setArtHeroUrl(e.target.value)}
-                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                    YouTube Video URL / ID
-                  </label>
-                  <input
-                    type="text"
-                    value={artYoutubeId}
-                    onChange={(e) => setArtYoutubeId(e.target.value)}
-                    className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                  Tags (comma-separated)
-                </label>
-                <input
-                  type="text"
-                  value={artTags}
-                  onChange={(e) => setArtTags(e.target.value)}
-                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                  SEO Meta Description
-                </label>
-                <input
-                  type="text"
-                  value={artSeo}
-                  onChange={(e) => setArtSeo(e.target.value)}
-                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block font-display text-xs font-bold uppercase tracking-wider text-lg-silver">
-                  Article Body (Markdown)
-                </label>
-                <textarea
-                  rows={14}
-                  value={artMarkdown}
-                  onChange={(e) => setArtMarkdown(e.target.value)}
-                  className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 font-mono text-xs leading-relaxed text-lg-white outline-none focus:border-lg-bright"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-lg-border pt-4">
-                <button
-                  type="button"
-                  onClick={() => setEditingArticle(null)}
-                  className="rounded-lg border border-lg-border px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-lg-silver hover:text-lg-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingArticle}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-lg-sky/40 bg-lg-ocean/50 px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-ocean disabled:opacity-50"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  Save Draft
-                </button>
-                <button
-                  type="button"
-                  disabled={savingArticle}
-                  onClick={(e) => handleSaveArticle(e, true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-lg-blue px-4 py-2 font-display text-xs font-bold uppercase tracking-wider text-lg-white transition hover:bg-lg-bright disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Save &amp; Publish
-                </button>
-              </div>
-            </form>
-          </aside>
-        </div>
-      )}
-
       {/* ---------------- RADAR GAME EDITOR DRAWER ---------------- */}
       {editingGame && (
         <div
@@ -1493,7 +1157,7 @@ export function StudioClient({
                   type="url"
                   value={edHeroUrl}
                   onChange={(e) => setEdHeroUrl(e.target.value)}
-                  placeholder="https://..."
+                  placeholder="Paste artwork URL..."
                   className="w-full rounded-lg border border-lg-border bg-lg-surface px-3 py-2 text-sm text-lg-white outline-none focus:border-lg-bright"
                 />
               </div>
