@@ -20,6 +20,11 @@ export interface SuggestedVisualMoment {
   timestampHint?: string;
 }
 
+export interface ArticleFaqItem {
+  question: string;
+  answer: string;
+}
+
 export interface StudioArticle {
   id: number;
   slug: string;
@@ -30,10 +35,13 @@ export interface StudioArticle {
   category: ArticleCategory;
   status: ArticleStatus;
   sourceType: ArticleSourceType;
+  authorName: string;
   summary: string;
   seoDescription: string;
+  quickAnswer: string;
   contentMarkdown: string;
   verdictBox?: ReviewVerdictBox | null;
+  faqs: ArticleFaqItem[];
   visualMoments: SuggestedVisualMoment[];
   tags: string[];
   youtubeId?: string;
@@ -64,10 +72,13 @@ export async function ensureArticlesSchema(): Promise<boolean> {
       category TEXT NOT NULL DEFAULT 'news',
       status TEXT NOT NULL DEFAULT 'draft',
       source_type TEXT NOT NULL DEFAULT 'longform',
+      author_name TEXT NOT NULL DEFAULT 'Legacy Gaming',
       summary TEXT NOT NULL DEFAULT '',
       seo_description TEXT NOT NULL DEFAULT '',
+      quick_answer TEXT NOT NULL DEFAULT '',
       content_markdown TEXT NOT NULL DEFAULT '',
       verdict_json JSONB,
+      faq_json JSONB NOT NULL DEFAULT '[]'::jsonb,
       visual_moments_json JSONB NOT NULL DEFAULT '[]'::jsonb,
       tags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
       youtube_id TEXT,
@@ -77,6 +88,14 @@ export async function ensureArticlesSchema(): Promise<boolean> {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       published_at TIMESTAMPTZ
     );
+  `);
+
+  // Safe migrations for existing tables
+  await pool.query(`
+    ALTER TABLE studio_articles
+      ADD COLUMN IF NOT EXISTS author_name TEXT NOT NULL DEFAULT 'Legacy Gaming',
+      ADD COLUMN IF NOT EXISTS quick_answer TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS faq_json JSONB NOT NULL DEFAULT '[]'::jsonb;
   `);
 
   globalForArticles.articlesSchemaReady = true;
@@ -106,10 +125,13 @@ function mapArticleRow(row: Record<string, unknown>): StudioArticle {
     category,
     status,
     sourceType,
+    authorName: String(row.author_name || 'Legacy Gaming'),
     summary: String(row.summary || ''),
     seoDescription: String(row.seo_description || ''),
+    quickAnswer: String(row.quick_answer || ''),
     contentMarkdown: String(row.content_markdown || ''),
     verdictBox: (row.verdict_json as ReviewVerdictBox | null) || null,
+    faqs: Array.isArray(row.faq_json) ? (row.faq_json as ArticleFaqItem[]) : [],
     visualMoments: Array.isArray(row.visual_moments_json)
       ? (row.visual_moments_json as SuggestedVisualMoment[])
       : [],
@@ -139,6 +161,16 @@ export async function listStudioArticles(): Promise<StudioArticle[]> {
   return res.rows.map(mapArticleRow);
 }
 
+export async function getStudioArticleById(id: number): Promise<StudioArticle | null> {
+  const ready = await ensureArticlesSchema();
+  const pool = getPool();
+  if (!ready || !pool) return null;
+
+  const res = await pool.query('SELECT * FROM studio_articles WHERE id = $1', [id]);
+  if (res.rowCount === 0) return null;
+  return mapArticleRow(res.rows[0]);
+}
+
 export async function findArticleByTrelloCardId(
   trelloCardId: string
 ): Promise<StudioArticle | null> {
@@ -159,10 +191,13 @@ export async function createDraftArticle(input: {
   gameTitle: string;
   category: ArticleCategory;
   sourceType: ArticleSourceType;
+  authorName?: string;
   summary: string;
   seoDescription: string;
+  quickAnswer?: string;
   contentMarkdown: string;
   verdictBox?: ReviewVerdictBox | null;
+  faqs?: ArticleFaqItem[];
   visualMoments?: SuggestedVisualMoment[];
   tags?: string[];
   youtubeId?: string;
@@ -176,7 +211,6 @@ export async function createDraftArticle(input: {
   const baseSlug = slugify(input.title) || `article-${Date.now()}`;
   const gameSlug = input.gameTitle ? slugify(input.gameTitle) : null;
 
-  // Ensure slug uniqueness
   let finalSlug = baseSlug;
   const existing = await pool.query('SELECT slug FROM studio_articles WHERE slug = $1', [
     finalSlug
@@ -189,15 +223,17 @@ export async function createDraftArticle(input: {
     `
     INSERT INTO studio_articles (
       slug, trello_card_id, title, game_title, game_slug,
-      category, status, source_type, summary, seo_description,
-      content_markdown, verdict_json, visual_moments_json, tags,
+      category, status, source_type, author_name,
+      summary, seo_description, quick_answer, content_markdown,
+      verdict_json, faq_json, visual_moments_json, tags,
       youtube_id, hero_url, google_doc_url
     )
     VALUES (
       $1, $2, $3, $4, $5,
-      $6, 'draft', $7, $8, $9,
-      $10, $11::jsonb, $12::jsonb, $13,
-      $14, $15, $16
+      $6, 'draft', $7, $8,
+      $9, $10, $11, $12,
+      $13::jsonb, $14::jsonb, $15::jsonb, $16,
+      $17, $18, $19
     )
     RETURNING *
     `,
@@ -209,10 +245,13 @@ export async function createDraftArticle(input: {
       gameSlug,
       input.category,
       input.sourceType,
+      (input.authorName || 'Legacy Gaming').trim(),
       input.summary.trim(),
       input.seoDescription.trim(),
+      (input.quickAnswer || '').trim(),
       input.contentMarkdown.trim(),
       input.verdictBox ? JSON.stringify(input.verdictBox) : null,
+      JSON.stringify(input.faqs || []),
       JSON.stringify(input.visualMoments || []),
       input.tags || [],
       input.youtubeId || null,
@@ -227,14 +266,18 @@ export async function createDraftArticle(input: {
 export async function updateStudioArticle(
   id: number,
   patch: Partial<{
+    slug: string;
     title: string;
     gameTitle: string;
     category: ArticleCategory;
     status: ArticleStatus;
+    authorName: string;
     summary: string;
     seoDescription: string;
+    quickAnswer: string;
     contentMarkdown: string;
     verdictBox: ReviewVerdictBox | null;
+    faqs: ArticleFaqItem[];
     tags: string[];
     youtubeId: string;
     heroUrl: string;
@@ -248,19 +291,30 @@ export async function updateStudioArticle(
   if (curRes.rowCount === 0) return null;
   const cur = mapArticleRow(curRes.rows[0]);
 
+  const nextSlug =
+    patch.slug !== undefined && slugify(patch.slug)
+      ? slugify(patch.slug)
+      : cur.slug;
   const nextTitle = patch.title !== undefined ? patch.title.trim() || cur.title : cur.title;
   const nextGameTitle =
     patch.gameTitle !== undefined ? patch.gameTitle.trim() : cur.gameTitle;
   const nextGameSlug = nextGameTitle ? slugify(nextGameTitle) : null;
   const nextCategory = patch.category || cur.category;
   const nextStatus = patch.status || cur.status;
+  const nextAuthor =
+    patch.authorName !== undefined
+      ? patch.authorName.trim() || 'Legacy Gaming'
+      : cur.authorName;
   const nextSummary = patch.summary !== undefined ? patch.summary.trim() : cur.summary;
   const nextSeo =
     patch.seoDescription !== undefined ? patch.seoDescription.trim() : cur.seoDescription;
+  const nextQuickAnswer =
+    patch.quickAnswer !== undefined ? patch.quickAnswer.trim() : cur.quickAnswer;
   const nextMarkdown =
     patch.contentMarkdown !== undefined ? patch.contentMarkdown : cur.contentMarkdown;
   const nextVerdict =
     patch.verdictBox !== undefined ? patch.verdictBox : cur.verdictBox || null;
+  const nextFaqs = patch.faqs !== undefined ? patch.faqs : cur.faqs;
   const nextTags = patch.tags !== undefined ? patch.tags : cur.tags;
   const nextYoutubeId =
     patch.youtubeId !== undefined ? patch.youtubeId.trim() || null : cur.youtubeId || null;
@@ -275,34 +329,42 @@ export async function updateStudioArticle(
   const updated = await pool.query(
     `
     UPDATE studio_articles
-    SET title = $2,
-        game_title = $3,
-        game_slug = $4,
-        category = $5,
-        status = $6,
-        summary = $7,
-        seo_description = $8,
-        content_markdown = $9,
-        verdict_json = $10::jsonb,
-        tags = $11,
-        youtube_id = $12,
-        hero_url = $13,
-        published_at = $14,
+    SET slug = $2,
+        title = $3,
+        game_title = $4,
+        game_slug = $5,
+        category = $6,
+        status = $7,
+        author_name = $8,
+        summary = $9,
+        seo_description = $10,
+        quick_answer = $11,
+        content_markdown = $12,
+        verdict_json = $13::jsonb,
+        faq_json = $14::jsonb,
+        tags = $15,
+        youtube_id = $16,
+        hero_url = $17,
+        published_at = $18,
         updated_at = NOW()
     WHERE id = $1
     RETURNING *
     `,
     [
       id,
+      nextSlug,
       nextTitle,
       nextGameTitle,
       nextGameSlug,
       nextCategory,
       nextStatus,
+      nextAuthor,
       nextSummary,
       nextSeo,
+      nextQuickAnswer,
       nextMarkdown,
       nextVerdict ? JSON.stringify(nextVerdict) : null,
+      JSON.stringify(nextFaqs || []),
       nextTags,
       nextYoutubeId,
       nextHeroUrl,
